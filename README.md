@@ -170,6 +170,43 @@ rises over the VU's 300 ms instead of its own few milliseconds. The switch
 alone leaves the VU's rise and overshoot and the PPM's fall right where they
 were (`ndtest --free` measures the overshoot as a trajectory, not a constant).
 
+## Presets in Resolume's own menu
+
+From v0.2.1 needle puts six presets in **Resolume's own preset menu**, the
+dropdown at the top of the source's panel:
+
+- **Studio VU**: a cream VU face with a warm lamp.
+- **Broadcast PPM**: a black BBC-style PPM with a white pointer.
+- **LED Bargraph**: a stereo pair of LED bars.
+- **Magic Eye**: a 6U5 tuning eye on black.
+- **VFD Display**: the fluorescent spectrum display on black. It listens to an
+  audio device, so pick one in **Audio Input** before it shows anything.
+- **Worn VU**: an aged, yellowed face with heavy wear, which also stiffens the
+  pointer's pivot.
+
+There's nothing to install. The first time Arena or Avenue loads the plugin, it
+writes them into
+
+```
+~/Documents/Resolume Arena/Presets/Sources/SW Needle/
+```
+
+before Resolume reads that folder, so they're there on the first launch. They're
+ordinary Resolume presets. needle only replaces a file it wrote and you haven't
+changed since: edit one and yours stays, delete one and it stays gone (delete the
+whole `SW Needle` folder to have them all back). Set the environment variable
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+The presets leave Reference Level, Sensitivity and Bin Law (your mix and your
+host), Size, Position and Rotation (your layout), Mix and Audio alone. Resolume
+only lists the controls the meter in use shows, so they can't set what a VU at
+its defaults hides either, and these stay as you set them: Rise, Fall and
+Overshoot (every meter preset turns Standard on, so those don't act anyway), Peak
+Hold, Hold Decay, Persistence, and the VFD's Bands, Multiplex Rate, Shutter, Audio
+Input and Status Lamp. VFD Display sets only Type and the black background. The
+VU and PPM presets are Mono because a Stereo Pair of dials at the default Size
+is wider than a 16:9 frame.
+
 ## What it reads, and what it cannot
 
 Resolume gives an FFGL plugin one thing to go on: a 64-bin spectrum, once per
@@ -199,8 +236,9 @@ That leaves three limits, and I'd rather you knew about them up front:
 
 ## Status
 
-**v0.2.0, released on 2026-11-19, adds the VFD (v0.1.2 on 2026-10-11, v0.1.0 and v0.1.1 on
-2026-09-23). Still early days.**
+**v0.2.1 adds the presets above and fixes what Resolume does that the harness didn't: its
+clock, how it reads alpha, and the GL state it expects back. v0.2.0, released on 2026-11-19,
+added the VFD (v0.1.2 on 2026-10-11, v0.1.0 and v0.1.1 on 2026-09-23). Still early days.**
 
 User guide: [docs/USER-GUIDE.md](docs/USER-GUIDE.md), also at
 https://stoatworks-labs.com/software/needle/guide/
@@ -221,6 +259,31 @@ What I've verified by measurement on this Mac (Apple Silicon, macOS 26.4):
 - **Frame one.** A clip triggered at t = 40 s integrates nothing on its first
   frame and reaches 99 % at **300.24 ms**, the same to 2.5 µs as one triggered
   at zero.
+- **Resolume's clock** (`--hostclock`, v0.2.1). Resolume sends milliseconds,
+  from 88,113,550 a minute after launch, and draws each instant two or three
+  times. needle works out the unit itself after a few frames, and v0.2.0 read the
+  raw time on that frame and took a quarter of a second in one step: the VU was
+  99 % up in 67 ms. Through the same clock now, drawn once or three times an
+  instant, no frame advances more than a frame, the VU reaches 99 % in
+  **300.24 ms**, the PPM falls 20 dB in 2.8 s and the hold bar holds for Peak
+  Hold. That's the harness playing Resolume's clock; Resolume's audio hasn't
+  driven v0.2.1's meters.
+- **Straight alpha** (`--alpha`, v0.2.1). Resolume reads a source's picture as
+  straight alpha, and v0.2.0 sent it premultiplied, so at Mix 0.5 a meter showed
+  a quarter of its light. Now a part-transparent background is its own colour,
+  a soft edge is the lit face's colour, and Mix 0 is (0, 0, 0, 0), on all five
+  Types at 640×360 and 1920×1080.
+- **The host's GL state** (`--glstate`, v0.2.1). Every field the plugin touches
+  (framebuffers, viewport, program, vertex array, texture units, unpack
+  alignment, blend, depth test) is as the host left it after loading and after
+  every Type's draws. v0.2.0 left blending and depth test off, no program bound,
+  and uploaded its font on whatever texture unit the host had active.
+- **Repeat draws** (verify.sh, `--pipe --repeat 3`). Every Type's 120-frame clip
+  through a rising and falling burst is the same bytes drawn once or three times
+  per frame, as Resolume's preview and output draw it.
+- **Loading** (`--lifecycle`, v0.2.1). 64 constructors take under a millisecond
+  each and build no audio engine. The log folder is made without a shell (v0.2.0's
+  took 5.5 ms and broke on a quote in the path).
 - **Frame rate.** Half a second of the same signal reads **0.712908590** at 24,
   30, 50, 60 and 144 fps, with a spread of exactly zero.
 - **A worn pivot.** At Wear 1 the pointer stops dead **2.0 % of full scale**
@@ -389,6 +452,11 @@ What isn't verified yet:
     about mark 2. That is the nominal calibration described above; Reference
     Level and Sensitivity are the remedy.
   - How the controls look in Arena's inspector hasn't been looked at.
+  - v0.2.1, a local build, in Arena 7.29 on an M4 Max over REST: all six presets
+    are listed in Resolume's menu and recall exactly, and `tools/verify.sh`
+    passes. Each preset was drawn by needle on its own layer. The clock, alpha
+    and GL-state fixes above are the harness's measurements; Resolume's audio
+    hasn't driven this release's meters.
 - **Three of the quoted figures came from background knowledge and were not
   checked against a document**: the PPM's "2 dB below steady for a 5 ms burst"
   (used instead of the looser "about 80 %"; they're the same requirement,
@@ -396,7 +464,7 @@ What isn't verified yet:
   the 6U5's 100-degree shadow angle. `AGENTS.md` separates those from the
   figures that were supplied, and each names the single constant to change if it
   turns out to be wrong. Only the first can affect a ballistic claim.
-- **Windows in Resolume Arena:** the v0.2.0 release zip's own DLL went through
+- **Windows in Resolume Arena:** WINDOWS_PENDING Before that, the v0.2.0 release zip's own DLL went through
   the fleet's Arena gate on 2026-11-19 (Resolume Arena 7.27.1 on win-lab, Mesa
   llvmpipe, no GPU) and passed 9 of 9, with one SKIP it owned up to. It loads from
   Extra Effects, registers as `SW Needle` / `ND01` / **source**, is listed among
@@ -422,7 +490,8 @@ What isn't verified yet:
   above). `Bin Law` exists because the fleet disagrees with itself about it.
 - **Text is pixel-exact only at Rotation 0.** Rotate the instrument and the
   labels are resampled.
-- No factory presets, no OpenFX port.
+- **The presets can't set what a VU at its defaults hides** (see Presets, above).
+- No OpenFX port.
 
 ## Browser demo
 
@@ -471,10 +540,10 @@ line.
 
 ## Building and testing
 
-The offline harness drives the real plugin class. Thirteen of the meters' fifteen
+The offline harness drives the real plugin class. Fifteen of the meters' nineteen
 check groups don't open a GL context at all, because their claims are about a
-differential equation, and a rasteriser has no opinions about those (the VFD's
-bands and hold are measured the same way):
+differential equation, a clock or a constructor, and a rasteriser has no opinions
+about those (the VFD's bands and hold are measured the same way):
 
     ./build/ndtest --ballistics     # ANSI C16.5, solved and measured
     ./build/ndtest --ppm            # IEC 60268-10 type II
@@ -484,7 +553,11 @@ bands and hold are measured the same way):
     ./build/ndtest --rate           # 24, 30, 50, 60 and 144 fps agree
     ./build/ndtest --friction       # a worn pivot, and what it does not touch
     ./build/ndtest --pair           # a Stereo Pair agrees after Mono and back
-    ./build/ndtest --pixels         # and the one check that reads a rasteriser
+    ./build/ndtest --hostclock      # Resolume's millisecond clock, drawn 1 and 3 times
+    ./build/ndtest --lifecycle      # constructors in microseconds, a log with no shell
+    ./build/ndtest --pixels         # and the checks that read a rasteriser: the drawing,
+    ./build/ndtest --alpha          # straight alpha, as Resolume reads a source,
+    ./build/ndtest --glstate        # and the host's GL state handed back
     ./build/ndtest --iec            # the VFD's bands against IEC 61260 class 1
     ./build/ndtest --hold           # its peak hold at 24, 30, 60 and 144 fps
     ./build/ndtest --geometry       # its segments where the millimetres say
@@ -506,7 +579,8 @@ needle writes a plain-text log every time it runs:
 
 It records the build, the GL driver, the solved ballistic constants, what unit
 the host's clock turned out to be in, and whether any audio reached the layer.
-That last one is the commonest reason a meter doesn't move.
+That last one is the commonest reason a meter doesn't move. In Resolume it also
+says what it did with the presets, when it wrote or changed any.
 
 <!-- attributions:start -->
 This project is built on other people's work — see [ATTRIBUTIONS.md](ATTRIBUTIONS.md).

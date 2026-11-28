@@ -18,7 +18,10 @@ mappings or a tolerance in the harness.
 - Feed the VFD a recording: `ffmpeg -i in.wav -f f32le -ac 1 -ar 48000 a.f32`, then
   `NEEDLE_NO_DEVICES=1 ./build/ndtest --pipe --set Type=4 --pcm a.f32 | ffmpeg -f rawvideo -pix_fmt rgba -s 1280x720 -r 60 -i - out.mkv`
 - Set anything by name: `--set "Type=2" --set "Reference Level=0.55"`
-- Feed it a signal: `--level -18` (dBFS), `--burst 150` (ms, then silence)
+- Feed it a signal: `--level -18` (dBFS), `--burst 150` (ms, then silence). With `--pipe`
+  (since v0.2.1) `--burst` cuts the VFD's programme only; the meters there read `--spectrum`
+  or `--level`
+- Draw each frame as Resolume does, several times at one SetTime: `--pipe --repeat 3`
 - List parameters: `./build/ndtest --list`
 
 ## Verify
@@ -41,7 +44,19 @@ mappings or a tolerance in the harness.
     a bound for the slower, Rise and Fall exact, no coasting past the programme. Fails on v0.1.1
   - `./build/ndtest --visible` — the inspector hides what Type and Standard cannot reach
   - `./build/ndtest --names` — no name over 16 characters, none duplicated
-- Pixels (the only check that needs a rasteriser): `./build/ndtest --pixels`
+  - `./build/ndtest --hostclock` — Resolume's clock (milliseconds from 88,113,550, each instant
+    drawn once and three times, the unit left to the plugin): no frame jumps, and the VU, PPM and
+    hold bar keep their times. Fails on v0.2.0
+  - `./build/ndtest --lifecycle` — 64 constructors under a millisecond each, no audio engine
+    built; the log folder made through a quote, a space and a `$` without a shell
+- Pixels and the host's GL context (the checks that need a rasteriser):
+  - `./build/ndtest --pixels` — the shader draws where the CPU said, at two rasters
+  - `./build/ndtest --alpha` — the output is straight alpha, as Resolume reads a source; Mix 0
+    is (0,0,0,0); premultiplied only when asked (the browser demo)
+  - `./build/ndtest --glstate` — the host's FBOs, viewport, program, VAO, texture units,
+    alignment, blend and depth as found, after InitGL and after every Type's draws
+  - verify.sh's "repeat draws": every Type's 120-frame clip is the same bytes drawn once or
+    three times per frame (`--pipe --repeat 3`)
 - **The VFD** (Type = VFD; `tools/ndtest/Vfd.inc`). Audio goes in through earshot's
   `feed()` on a scripted capture backend, so no check lists or opens a real device:
   - no GL: `--iec` (IEC 61260 class 1 centres, labels, edges, own-band and edge
@@ -55,6 +70,8 @@ mappings or a tolerance in the harness.
     against the check that must catch it (not in verify.sh: a few minutes)
 - Cost: `./build/ndtest --bench`
 - No dead controls: `python3 tools/sweep.py` (`--size WxH`, `--jobs N`)
+- Arena presets: verify.sh's "Arena presets" step runs the kit's `build . --check`; it skips,
+  saying so, on a machine without `stoatworks-backend` (`ARENA_PRESETS_KIT` overrides the path)
 
 ## Notes
 - **The ballistics are not a free choice.** `source/meter/Standards.h` quotes the
@@ -93,6 +110,20 @@ mappings or a tolerance in the harness.
 - **The engine takes the host's clock, not a delta, and frame one takes no
   steps.** A clip triggered at t = 40 s would otherwise integrate 192,000 steps
   before anybody saw a frame. A zero interval must advance *nothing*.
+- **The clock's switch to the host's time is not a jump** (v0.2.1). Until `Clock` has settled
+  the unit (four votes) it runs on the real clock; Resolume's own reads 88,113,550 ms a minute
+  after launch. v0.2.0 read that raw on the frame the unit settled and the engine took a
+  quarter of a second (`kMaxFrameSeconds`) in one frame, so the VU was 99 % up in 67 ms. It now
+  carries on from where the real clock had got to (`mOffset`). A clock forced to seconds
+  (ndtest, the demo) never used the real clock and is read exactly. `--hostclock`.
+- **Output is STRAIGHT alpha** (v0.2.1): Resolume reads a source that way (the fleet measured a
+  source's 0.5 written premultiplied arriving as 64). v0.2.0 premultiplied, so Mix 0.5 showed a
+  quarter of the light. The lamp, glass and wear are weighted by the face's *share* of a pixel,
+  not its coverage, or every edge gets a dark rim. Only the browser demo asks for premultiplied
+  (`SetPremultipliedOutput`, uniform `uPremultiplied`). `--alpha`.
+- **`SavedGlState` (Render.h) hands the host's GL state back as found**, around InitGL's font
+  upload and both draws. Never `ffglex::Scoped*`: they reset to 0 on the way out. The font
+  upload used to bind on whatever unit the host had active. `--glstate`.
 - **Wear is one control doing two jobs.** The shader's half is dirt and dim
   phosphor; the engine's half is dry friction in the pivot, which stops the
   pointer *short* rather than slowing it down, and leaves it somewhere different
@@ -125,6 +156,17 @@ mappings or a tolerance in the harness.
   https://stoatworks-labs.com/software/needle/guide/.
 - macOS build must be universal. Verify with `lipo`, never the build log.
 - FFGL id is `ND01`.
+- **Arena presets** (v0.2.1): six in Resolume's own preset menu, written on first load into
+  `Documents/Resolume Arena/Presets/Sources/SW Needle/`. To change one: edit
+  `presets/arena.json`, run `arena_presets.py build .` (in stoatworks-backend/resolume-presets),
+  commit the regenerated `presets/arena/**.xml`, reconfigure CMake (each XML is a configure
+  dependency, so the next build does it). `presets/arena-schema.json` is harvested from a
+  running Arena (`arena_presets.py harvest`). `source/ArenaPresets.*` and
+  `cmake/ArenaPresets.cmake` are vendored: fix them in the backend, then `sync.sh`.
+  `installBundled()` runs at the end of the constructor, once per process; outside Arena and
+  Avenue it writes and logs nothing; `STOATWORKS_ARENA_PRESETS=off` stops it. Arena's REST
+  lists only the shown controls, so the presets were built from a VU at its defaults and can't
+  set what that hides (AGENTS.md, "Arena-native presets").
 
 ## Released
 - Public at github.com/stoatworks-labs/needle (created 2026-09-23); v0.1.0 and
@@ -143,13 +185,16 @@ mappings or a tolerance in the harness.
   It loads, Arena honours the hiding (31 params listed on a VU, 26 on the VFD),
   and the meters move to `Beat 001.wav`, but low at the defaults (the VU near
   -20, the PPM on its stop). The inspector itself hasn't been looked at.
-- Windows in Resolume Arena: the v0.2.0 release zip's DLL passed the fleet's Arena gate 9 of 9 on 2026-11-19 (Arena 7.27.1, win-lab, llvmpipe): loads, registers as `SW Needle` / `ND01` / source, the 31 params listed at the defaults as declared, renders, 21 controls move the picture; the 5 audio-driven controls were skipped because the box has no sound device. The gate never selects Type = VFD (it sweeps a choice's first three options). Type = VFD was then run by hand in the same Arena (REST, 2026-11-19, the release zip's DLL): it renders (lamp where the Mac puts it, scaled), stays dark with its amber lamp with no device (0 listed, none opened, Audio Input on None (host FFT)), Arena lists the same 26 controls, and every VFD control at both ends or through every option, plus one Rescan Inputs press, left Arena up as one process with a clean log; back on the VU the frame matched the pre-switch one exactly.
+  v0.2.1 (local build, Arena 7.29 on an M4 Max, REST): all six presets listed and recalled
+  exactly, each drawn by needle on its own layer. The clock, alpha and GL-state fixes are
+  harness-checked only; Resolume's audio hasn't driven v0.2.1's meters.
+- Windows in Resolume Arena: WINDOWS_PENDING Before that, the v0.2.0 release zip's DLL passed the fleet's Arena gate 9 of 9 on 2026-11-19 (Arena 7.27.1, win-lab, llvmpipe): loads, registers as `SW Needle` / `ND01` / source, the 31 params listed at the defaults as declared, renders, 21 controls move the picture; the 5 audio-driven controls were skipped because the box has no sound device. The gate never selects Type = VFD (it sweeps a choice's first three options). Type = VFD was then run by hand in the same Arena (REST, 2026-11-19, the release zip's DLL): it renders (lamp where the Mac puts it, scaled), stays dark with its amber lamp with no device (0 listed, none opened, Audio Input on None (host FFT)), Arena lists the same 26 controls, and every VFD control at both ends or through every option, plus one Rescan Inputs press, left Arena up as one process with a clean log; back on the VU the frame matched the pre-switch one exactly.
 - Real audio in a host: the needle#1 rig (v0.1.1) and Arena's demo loop on this Mac
   (above). Resolume's 64-bin FFT mapping is
   assumed (`Bin Law`), not measured. The RMS footing (needle#1) is a better guess, not a number.
 - The universal build has never run on an Intel Mac. Cost figures are
   Apple Silicon only.
-- No presets, no OpenFX port.
+- No OpenFX port. The presets can't set the controls a VU at its defaults hides (above).
 - **The VFD has never been in a host with a real device.** In Arena (no device chosen) it was
   dark with the amber lamp, as designed. Everything else is the harness on a scripted backend,
   plus oxbow with `NEEDLE_NO_DEVICES=1`. The mic prompt hasn't been seen, Rescan's menu refresh
@@ -180,6 +225,14 @@ mappings or a tolerance in the harness.
   is ever listed or opened (`NEEDLE_NO_DEVICES=1`, no capture backend), and Audio Input and
   Rescan Inputs are not on the panel. `demo/tools/crosscheck.py --ndtest build/ndtest`
   checks the page in Chrome and the VFD's bytes against ndtest.
+- **build-wasm.sh compiles every `source/*.cpp` but `SourcePlugin.cpp` and `ArenaPresets.cpp`**
+  (its loop refuses any other file missing from `PLUGIN_SOURCES`). The installer writes
+  Resolume's preset folder and the XML is compiled in by CMake, which the wasm build doesn't
+  use, so `demo/wasm/arena_presets_stub.cpp` (an empty `installBundled`) is linked in its place.
+  `check_shaders.py` doesn't expect `ArenaPresets.cpp` in `inputs.sha256` (`REGISTRATION`);
+  the stub is one of the hashed inputs.
+- The page's canvas is premultiplied, so `glue.cpp` calls `SetPremultipliedOutput( true )` and
+  `plugin.js` sets `uPremultiplied` to 1; the plugin itself writes straight alpha.
 - **Photosensitivity:** Shutter above 0 makes the VFD flash (up to 30/s in a third of the
   frame). The page warns at the top, under the picture and in Shutter's hint, and a link
   opening on the VFD with Shutter above 0 opens paused. Warn, never change a default.
@@ -190,6 +243,15 @@ mappings or a tolerance in the harness.
 
 `source/Diag.{h,cpp}` — log file only, no crash handler (this runs inside
 Resolume). It records the solved ballistic constants, the GL driver, what unit
-the host's clock turned out to be, and whether any audio reached the layer.
+the host's clock turned out to be, whether any audio reached the layer and, in
+Resolume, what the preset installer did.
 
     ~/Library/Logs/needle/needle.YYYY-MM-DD.log
+
+`diag::init` opens it from InitGL, so "plugin loaded build=" appears only for a
+copy the host initialises. In Resolume the preset installer's one line, logged
+from the constructor when it wrote or changed anything, opens it earlier. The
+folder is made with mkdir(2) on each prefix (v0.2.1; v0.2.0 ran `mkdir -p` in a
+shell, 5.5 ms, and a quote in the path stopped it); Windows makes it with
+`CreateDirectoryA` per prefix, as before. `NEEDLE_LOG_DIR` overrides the folder
+(`--lifecycle` uses it).

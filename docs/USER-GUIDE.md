@@ -18,7 +18,7 @@ than captured from Resolume.*
 > the display, measured at up to **30 flashes a second** in part of the frame. Shutter 0, the
 > default, measured 2 a second or under. See [Shutter and flashing](#shutter-and-flashing).
 >
-> **Before you rely on this:** it's at **v0.2.0**, and still early days. The ballistics are
+> **Before you rely on this:** it's at **v0.2.1**, and still early days. The ballistics are
 > measured rather than taken on trust, against the engine itself rather than pixels: a step to
 > 0 VU reaches 99 % in **300.000 ms** and overshoots by **1.2500 %** (the standard allows
 > 300 ± 5 ms and 1.0–1.5 %); a PPM falls 20 dB in **2.800000 s**; the bargraph's ten thresholds,
@@ -26,15 +26,19 @@ than captured from Resolume.*
 > signal reads identically at 24, 30, 50, 60 and 144 fps. All 35 controls are confirmed to change
 > the picture.
 >
-> Those figures come from the offline harness driving the real plugin class. In Resolume, v0.2.0
-> has had one session in Arena 7.29.0 on a Mac, driven over Arena's REST API. It loaded, and the
+> Those figures come from the offline harness driving the real plugin class. In Resolume, v0.2.1
+> has been in Arena 7.29 on a Mac, driven over Arena's REST API: its six presets are listed in
+> Resolume's preset menu and recall exactly. Its fixes to the clock, transparency and drawing
+> state are checked in the harness, not yet with Resolume's audio driving the meters. v0.2.0
+> had one session in Arena 7.29.0 on a Mac, also over REST. It loaded, and the
 > meters moved to Resolume's own demo loop, but low: the VU reached about −20 VU at the default
 > settings. The VFD stayed dark, as designed, because no device was chosen. Before that, the only
 > real audio it had in a host was on a user's Resolume rig running v0.1.1 (needle#1). Resolume hands a
 > plugin a 64-bin spectrum, and nobody has measured whether those bins are magnitudes or powers, or
 > what level a full-scale tone produces, so the calibration is nominal, and **Bin Law** is there
-> so you can flip the one assumption that would otherwise be buried. On Windows, the v0.2.0 release
-> loads, registers as a source and draws its meters in Resolume Arena 7.27.1, with every control
+> so you can flip the one assumption that would otherwise be buried. WINDOWS_PENDING
+> Before that, on Windows, the v0.2.0 release
+> loaded, registered as a source and drew its meters in Resolume Arena 7.27.1, with every control
 > Arena lists matching what the plugin declares. That was on software rendering, on a machine
 > with no sound device, so the audio path hasn't been heard there either. The VFD ran there too,
 > dark with its amber lamp because there was no device to choose, and none of its controls upset
@@ -93,6 +97,44 @@ because what Resolume's spectrum reads for a given tone isn't known (see Bin Law
 > Reference Level was at its 0 dBFS stop. If you saved a composition with Reference Level or
 > Sensitivity moved to stop that, it'll now read about 18 dB low: put Reference Level back towards −18 dBFS (or
 > Sensitivity back up by 18 dB) and recalibrate.
+
+---
+
+## Presets
+
+From v0.2.1, **Resolume's own preset menu** for the source, the dropdown at the top of its panel,
+carries six presets:
+
+- **Studio VU**: a cream VU face with a warm lamp.
+- **Broadcast PPM**: a black BBC-style PPM with a white pointer.
+- **LED Bargraph**: a stereo pair of LED bars.
+- **Magic Eye**: a 6U5 tuning eye on black.
+- **VFD Display**: the fluorescent spectrum display on black. It listens to an audio device, so
+  pick one in **Audio Input** before it shows anything (see
+  [The VFD spectrum analyser](#the-vfd-spectrum-analyser-new-in-v020)).
+- **Worn VU**: an aged, yellowed face with heavy **Wear**, which also stiffens the pointer's pivot.
+
+Needle writes these into `Documents/Resolume Arena/Presets/Sources/SW Needle/` the first time
+Resolume loads it, before Resolume reads that folder, so they're there on the first launch with no
+installer. They're ordinary Resolume presets. Needle only ever replaces one it wrote and you
+haven't touched: edit one and your version stays, delete one and it stays gone. Delete the whole
+`SW Needle` folder to get them all back. To stop Needle writing anything there, set the
+environment variable `STOATWORKS_ARENA_PRESETS=off`.
+
+What a preset leaves alone:
+
+- **Your calibration and your layout**: Reference Level, Sensitivity and Bin Law, Size, Position X
+  and Y, Rotation, Mix, and the Audio input.
+- **What a VU at its defaults hides.** Resolume only lists the controls the meter in use shows, so
+  the presets were made from a VU and can't set Rise, Fall, Overshoot, Peak Hold, Hold Decay,
+  Persistence, or the VFD's Bands, Multiplex Rate, Shutter, Audio Input and Status Lamp. Those stay
+  as you set them. Every meter preset turns **Standard** on, so Rise, Fall and Overshoot don't act
+  anyway; Peak Hold and Hold Decay still do on LED Bargraph, and Persistence on Magic Eye.
+- **VFD Display** sets only Type and the black background, and leaves the meters' Look controls
+  as they were.
+
+The VU and PPM presets are Mono because a Stereo Pair of dials at the default Size is wider than a
+16:9 frame; make the Size smaller before you switch Count to Stereo Pair.
 
 ---
 
@@ -191,7 +233,8 @@ bargraph it tints the unlit LEDs. **It does nothing on the magic eye**, which ha
 | **None** | The face and the pointer only. |
 
 **Lamp** — a warm bulb behind the face, brightest above the middle, lifting the black of the needle
-the way a real one does. 0.35 by default.
+the way a real one does. 0.35 by default. From v0.2.1 its glow reaches the edge of the face over a
+transparent background, where it used to fade to a dark rim.
 
 **Glass** — a single reflection streak across the top left, the way a curved cover catches a room.
 0.25 by default; 0 is no glass.
@@ -233,6 +276,11 @@ face is always opaque.
 Background above 0.
 
 **Mix** — fades the whole output, background and all, towards transparent. 1 by default.
+
+> **Changed in v0.2.1.** Resolume reads a source's picture as straight alpha, and up to v0.2.0
+> Needle sent it premultiplied, so everything see-through came out too dark: at Mix 0.5 a meter
+> showed a quarter of its light, and a part-transparent background lost its colour. Mix 0.5 now
+> shows half, and a background at 0.5 is its own colour at half opacity.
 
 ---
 
@@ -388,6 +436,15 @@ seen a frame. Such a clip reaches 99 % in **300.24 ms**, the same to 2.5 µs as 
 The meters start at rest and swing up, as a meter does. A frame longer than a quarter of a second
 (a stall, a seek, a scrub) is treated as a quarter of a second.
 
+**Resolume's clock counts in milliseconds**, from a large number (88,113,550 a minute after Arena
+was launched on a Mac), and Needle works out the unit for itself over its first few frames, on its
+own clock until then. Up to v0.2.0 the frame where it settled the unit took a quarter of a second
+in one step, so a few frames after you loaded Needle or triggered its clip the meters jumped most
+of the way at once: the VU was 99 % up in 67 ms. From v0.2.1 it carries on from where its own clock
+had got to, and through the same clock the VU takes its full **300.24 ms**. That's measured in the
+offline harness, which plays Resolume's clock to the plugin (`ndtest --hostclock`); it hasn't yet
+been watched in Resolume with audio driving the meter.
+
 The CPU works out every position; the shader only draws.
 
 ---
@@ -405,8 +462,9 @@ Nothing has been timed on Windows or inside Resolume.
 
 ## Known limits
 
-- **One session in Resolume on macOS** (Arena 7.29.0, driven over REST). Real audio in a host:
-  that session's demo loop, and a user's Resolume rig running v0.1.1 (needle#1). How the controls
+- **Two sessions in Resolume on macOS**, both driven over REST: v0.2.0 in Arena 7.29.0, and
+  v0.2.1's presets in Arena 7.29. Real audio in a host: v0.2.0's demo loop, and a user's Resolume
+  rig running v0.1.1 (needle#1); Resolume's audio hasn't driven v0.2.1's meters. How the controls
   look in Resolume's inspector hasn't been looked at.
 - **On Resolume's own demo loops the meters read low** at the default settings: the VU near
   −20 VU, the PPM on its stop. Raise Sensitivity or lower Reference Level.
@@ -439,7 +497,11 @@ Nothing has been timed on Windows or inside Resolume.
   listed no devices, and kept Arena up through every control, but it has never shown a spectrum
   there.
 - **The VFD flashes with Shutter above 0**: see [Shutter and flashing](#shutter-and-flashing).
-- Text is pixel-exact only at Rotation 0. No factory presets and no OpenFX port.
+- **The presets can't set what a VU at its defaults hides** (the free ballistics, Peak Hold, Hold
+  Decay, Persistence and the VFD's own controls): see [Presets](#presets).
+- **A Stereo Pair of VUs or PPMs at the default Size is wider than a 16:9 frame.** Make Size
+  smaller for a pair.
+- Text is pixel-exact only at Rotation 0. No OpenFX port.
 - **There's a browser demo** at [needle-demo.stoatworks-labs.com](https://needle-demo.stoatworks-labs.com).
   The four meters are the plugin's shaders in WebGL2 over a JavaScript port of its engine; the VFD
   is the plugin's own code compiled to WebAssembly, fed generated test signals rather than a
@@ -470,6 +532,11 @@ didn't leave its stop; Sensitivity 1 lifted them to about −15 VU and mark 2. C
 Overshoot. Peak Hold and Hold Decay appear on the bargraph, Persistence on the magic eye.
 
 **Needle Red/Green/Blue does nothing.** It has no needle to colour on the magic eye.
+
+**A preset didn't change a control.** The presets leave your calibration, your layout and the
+controls a VU hides at its defaults (see [Presets](#presets)). **A preset you deleted doesn't come
+back**: that's on purpose. Delete the whole `SW Needle` folder and they're all back the next time
+Resolume starts.
 
 **The VFD is dark.** Look at the status lamp. Amber: no device is chosen in **Audio Input**. The
 VFD never reads Resolume's own audio, so a clip playing in Resolume won't light it.

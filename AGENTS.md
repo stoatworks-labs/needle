@@ -15,7 +15,9 @@ Silicon, macOS 26.4, Metal-backed GL 4.1): the ballistics against ANSI C16.5,
 the fall-back against IEC 60268-10 type II, the LM3915 ladder recovered by
 bisection, the magic eye's shadow, frame-one priming, frame-rate independence,
 the dead band a worn pivot leaves, the defaults, the names, the font, the pixel checks at two rasters, the
-dead-control sweep, registration, lipo, plist, ad-hoc codesign and oxbow.
+dead-control sweep, registration, lipo, plist, ad-hoc codesign and oxbow. From v0.2.1 also
+Resolume's clock, the constructor and the log (no GL), straight alpha and the host's GL state
+(GL), repeat draws through `--pipe`, and the presets' XML against `presets/arena.json`.
 
 Released at v0.1.0 on 2026-09-23, v0.1.1 the same day (the Stereo Pair fix,
 below), v0.1.2 on 2026-10-11 (needle#1, below) and v0.2.0 on 2026-11-19 (the
@@ -40,10 +42,12 @@ for): about 20 s locally. The VFD's picture checks stay in `verify.sh`, since
 on the runner's software renderer they cost minutes apiece.
 
 **Resolume on macOS: one session, 2026-11-19, v0.2.0, Arena 7.29.0, over REST**
-(what it showed is in the v0.2.0 paragraph below). On Windows: the v0.2.0 release zip's own DLL passed the fleet's Arena gate 9 of 9 on 2026-11-19 (Arena 7.27.1, win-lab, llvmpipe): loads, registers as `SW Needle` / `ND01` / source, the 31 params listed at the defaults as declared (Arena lists only the shown ones; plugin-bench's `needle.json` is cut to those 31), renders, 21 controls move the picture; the 5 audio-driven controls were skipped because the box has no sound device. The gate sweeps only the first three options of a choice, so it never selects Type = VFD. Type = VFD was then run by hand in the same Arena (REST, 2026-11-19, the release zip's DLL): it renders (lamp where the Mac puts it, scaled), stays dark with its amber lamp with no device (0 listed, none opened, Audio Input on None (host FFT)), Arena lists the same 26 controls, and every VFD control at both ends or through every option, plus one Rescan Inputs press, left Arena up as one process with a clean log; back on the VU the frame matched the pre-switch one exactly. (v0.1.0's CI build passed the same gate on 2026-09-23 with 37 params, before v0.1.2 began hiding.) No real audio has reached
+(what it showed is in the v0.2.0 paragraph below), and v0.2.1's presets in Arena 7.29 (the
+v0.2.1 paragraph). On Windows: WINDOWS_PENDING Before that, the v0.2.0 release zip's own DLL passed the fleet's Arena gate 9 of 9 on 2026-11-19 (Arena 7.27.1, win-lab, llvmpipe): loads, registers as `SW Needle` / `ND01` / source, the 31 params listed at the defaults as declared (Arena lists only the shown ones; plugin-bench's `needle.json` is cut to those 31), renders, 21 controls move the picture; the 5 audio-driven controls were skipped because the box has no sound device. The gate sweeps only the first three options of a choice, so it never selects Type = VFD. Type = VFD was then run by hand in the same Arena (REST, 2026-11-19, the release zip's DLL): it renders (lamp where the Mac puts it, scaled), stays dark with its amber lamp with no device (0 listed, none opened, Audio Input on None (host FFT)), Arena lists the same 26 controls, and every VFD control at both ends or through every option, plus one Rescan Inputs press, left Arena up as one process with a clean log; back on the VU the frame matched the pre-switch one exactly. (v0.1.0's CI build passed the same gate on 2026-09-23 with 37 params, before v0.1.2 began hiding.) No real audio has reached
 it in a host except on the needle#1 rig (v0.1.1, below), so Resolume's 64-bin FFT mapping is still assumed (`Bin Law`).
 The universal build has never run on an Intel Mac, and every render-cost figure
-is Apple Silicon only. There are no factory presets and no OpenFX port.
+is Apple Silicon only. There is no OpenFX port. From v0.2.1 there are six presets in
+Resolume's own menu (see "Arena-native presets").
 The browser demo went live on 2026-09-24 at
 https://needle-demo.stoatworks-labs.com — see "The browser demo", below.
 
@@ -92,6 +96,29 @@ to 840193c, and at release to the v0.1.2 tag's own ndtest: 48 of 48 frames at
 Still never in a host with a real audio device; on Windows it has run only with no
 sound device (win-lab's Arena, 2026-11-19). See
 "The VFD spectrum analyser".
+
+**v0.2.1: what Resolume does, and Resolume's own presets.** Four fixes, each held by a
+new check that fails on v0.2.0's code, and one new check that doesn't (see "What a host
+does that no other check does"):
+
+- **The clock's switch to the host's time was a jump.** The frame `Clock` settled on
+  Resolume's milliseconds read the raw time and the engine took a quarter of a second in
+  one frame: the VU 99 % up in 67 ms. It now carries on from the real clock. `--hostclock`.
+- **Straight alpha.** Resolume reads a source as straight alpha and v0.2.0 premultiplied:
+  Mix 0.5 showed a quarter of the light. `--alpha`.
+- **The host's GL state handed back** by `SavedGlState`, around InitGL's font upload and
+  both draws. `--glstate`.
+- **The log folder is made with mkdir(2)**, not a shell (5.5 ms, and a quote in the path
+  stopped it). `--lifecycle`, with the constructor's cost.
+- **Repeat draws** (verify.sh, `--pipe --repeat 3`): every Type's clip the same bytes drawn
+  once or three times per frame. This one passes on v0.2.0 too: the engine already took the
+  host's clock reading, so a repeated time took no steps.
+
+And six presets in Resolume's own menu ("Arena-native presets"). Tested on macOS with a
+local build in Arena 7.29 on an M4 Max, over REST: all six listed and recalled exactly,
+each drawn by needle on its own layer; `tools/verify.sh` passes. Resolume's audio has not
+driven v0.2.1's meters, so the clock fix is the harness's measurement, not Resolume's.
+WINDOWS_PENDING
 
 ## The one idea
 
@@ -241,6 +268,20 @@ agree to 2.5 µs.
 What is *not* primed, deliberately: the meters themselves start at rest and swing
 up. That is not the detector being deaf, it is the instrument being a meter.
 
+**`--prime`'s 300.24 ms was true only on a forced clock until v0.2.1.** The harness
+calls `ForceSecondsClock()`; a host does not. In a host `Clock` runs on the real clock
+until four votes have settled the unit, and Resolume's own reads 88,113,550 ms a minute
+after launch. v0.2.0 took that raw on the frame the unit settled, so the engine was
+handed one interval of 88,113 s, clamped to `kMaxFrameSeconds`: a quarter of a second of
+ballistics in one frame, about the fifth after every instance began. The VU was 99 % up
+in 67 ms, on the host that matters and on no harness. `Clock` now carries on from where
+the real clock had got to (`mOffset`, set once, on the first reading on the host's clock)
+and moves by the host's steps from there. A clock forced to seconds never used the real
+clock, so its offset is 0 and a check can still ask what host 499 000 s draws.
+`--hostclock` drives the plugin through `TickClock()` and `AdvanceEngine()`, the calls
+`ProcessOpenGL` makes, on a scripted real clock (`Clock::SetWallForTest`) and Resolume's
+millisecond `SetTime`, each instant drawn once and three times: 300.24 ms now.
+
 ## The oversampled engine
 
 `kEngineRate` is 4800 Hz, and `Engine::Frame` advances in whole `1/4800 s` steps
@@ -270,12 +311,14 @@ the same: *could this pass here and fail on a GPU-less runner, or at a different
 size?* The VFD's checks answer it in their own table, under "The VFD spectrum
 analyser"; what follows is the four meters'.
 
-**The structural answer, first.** Every check group but `--pixels` opens **no GL
-context at all** — `--ballistics`, `--ppm`, `--steps`, `--eye`, `--prime`,
-`--rate`, `--friction`, `--pair`, `--defaults`, `--free`, `--visible`, `--names` and `--font` drive `source/meter/` and the
+**The structural answer, first.** Every check group but `--pixels`, `--alpha` and
+`--glstate` opens **no GL context at all** — `--ballistics`, `--ppm`, `--steps`, `--eye`, `--prime`,
+`--rate`, `--friction`, `--pair`, `--defaults`, `--free`, `--visible`, `--names`, `--font`,
+`--hostclock` and `--lifecycle` drive `source/meter/`, the plugin's frame path short of GL, and the
 parameter list directly. They cannot depend on a rasteriser or a raster because
 neither exists while they run. That is the single most important decision in the
-harness and it is why `verify.sh` groups them under "physics (no GL)".
+harness and it is why `verify.sh` groups them under "physics (no GL)". The three that
+do open a context are under "The pixel check" and "The host checks", below.
 
 ### The physics checks (no rasteriser, no raster)
 
@@ -320,10 +363,20 @@ harness and it is why `verify.sh` groups them under "physics (no GL)".
 | Free through the plugin at 60 fps: the shipped defaults overshoot Mp on the VU and the eye | `−2·ω²·Mp/60²` | The frame grid instead of the step grid, same argument. Measured 1.2500 % and 1.2481 %. v0.1.1: 11.63 % and 11.24 %. |
 | Free on programme: never past the programme's range by more than `2·Mp/(1−Mp)` of its span | that bound + 1e-9 | For a linear second-order movement driven anyhow between two levels, the worst excursion is the impulse response's absolute integral less one, `2·Mp/(1−Mp)`. Braking on the stiffer spring only shortens an excursion. Four Rise/Fall settings, beats and dips. v0.1.1 failed 4 of 8. |
 | Visibility at construction, on all 4 Types × Standard, and the events raised | exact | Flags, not measurements. |
+| `--hostclock`: the plugin decides Resolume sends milliseconds | exact string | The unit is a vote, not a measurement. Each case runs at one and three draws per instant, 0.3 ms of scripted real time apart. |
+| ...no frame advances the meters by more than a frame | 1/60 s + 1 ms + one engine step | The whole-step accumulator can carry a step across a frame boundary, and 1 ms is margin. v0.2.0's switching frame advanced 250 ms (`kMaxFrameSeconds`). |
+| ...89 frames integrate the host's 1.4833 s, not more | 1 ms + one engine step | The same argument over the run. v0.2.0 integrated about a quarter of a second extra. |
+| ...the VU reaches 99 % in 300 ms of the host's time | ±12 ms | `--prime`'s frame-grid tolerance, for the same reason. Measured 300.24 ms; v0.2.0, 67 ms. |
+| ...the PPM falls 20 dB in 2.8 s; the hold bar holds for Peak Hold | ±12 ms; one frame | The fall is interpolated on the frame grid; the hold is seen on a frame. |
+| `--lifecycle`: 64 constructors, the first included | under 1 ms each | Not derived: Arena 7.29 builds the next instance while another thread tears down the SDK's prototype, and a 16 ms constructor (spasis listing devices) was overtaken at 11 ms and took Arena down. Microseconds are what a constructor should cost; a millisecond is the line. |
+| ...none built an audio engine or listed a device | exact counts (0) | `vfd::Input`'s call counters. |
+| ...the log folder made through a quote, a double quote, a space and a `$`, and written | the log contains "plugin loaded build=" and the test's line | v0.2.0's `mkdir -p '<path>'` in a shell ended its quoting at the quote, made nothing and logged nothing. The path is three levels that do not exist yet, under `NEEDLE_LOG_DIR`. |
+| ...`diag::init` took under 3 ms | 3 ms | Measured 0.7–0.9 ms, most of it the first `localtime()`; v0.2.0's shell took 5.5 ms on the same machine. 3 ms leaves room for a busy machine. |
 
 ### The pixel check (one rasteriser, two rasters)
 
-`--pixels` is the only check that reads a rendered frame, and everything in it
+`--pixels` is the check that reads where things are drawn (`--alpha` and `--glstate`,
+below, read what the host gets back), and everything in it
 is arranged so that a different rasteriser cannot change the answer:
 
 - **Every expected colour is computed from the parameters, never read off a
@@ -394,6 +447,23 @@ and a stereo pair at Size 1.0 hanging off a 16:9 raster so the probe read the
 out-of-bounds sentinel. The last of those now has an explicit "both probes land
 on the raster" assertion in front of it, so a future layout change fails loudly
 instead of quietly reading zeros.
+
+### The host checks (`--alpha`, `--glstate`, repeat draws)
+
+New in v0.2.1, and run by verify.sh as "host GL (straight alpha, state handed back)"
+and "repeat draws". The same rules as `--pixels` apply: expected colours computed from
+the parameters, whole code values, flat interiors, and both rasters.
+
+| Check | Tolerance | Where it comes from |
+|---|---|---|
+| `--alpha`: Background 0.5 at Mix 0.8, all five Types, is (204, 153, 102) at alpha 102 | ±1 code value | 0.8/0.6/0.4 at alpha 0.4 are whole code values with room to spare. Premultiplied would be (82, 61, 41, 102), so the two readings are 120 codes apart. 640×360 and 1920×1080. |
+| ...the dials' face is its own colour at alpha 204 | ±1 | The `--pixels` face probe, at Mix 0.8. |
+| ...premultiplied when asked (the demo's canvas) | ±1 | `SetPremultipliedOutput( true )` must give (82, 61, 41, 102). |
+| ...a part-covered pixel on the face's top edge, lamp full, over nothing, is the lit face's colour | within 4 codes of the pixel a row in, which must be alpha 255 | Straight colour at part alpha is the face's own; v0.2.0 weighted the lamp by coverage too and left a dark rim. The 4 is not derived: room for the lamp's gradient across one row. |
+| ...Mix 0 on the VU and the VFD | every byte 0 | Exact: no colour where nothing is drawn. |
+| `--glstate`: the host's draw and read FBOs, viewport, program, VAO, active unit, units 0 and 3, pack and unpack alignment, blend and its function, depth and scissor test, clear colour, after InitGL and after the first and next frame of every Type | exact equality, and no GL error | The host's state is set away from GL's defaults and from what the plugin sets (blend on, depth on, unpack 2, pack 8, viewport inset), so a reset to 0 cannot pass. The VFD gets two frames because it compiles on its first. |
+| ...with the host's blend left on, the frame is written, not blended | corner alpha 255 | A source writes its layer; the draws disable blend inside the guard. |
+| Repeat draws: Types 0–4, 120 frames at 160×90 through a burst (silence, 40 frames at 0 VU, silence), once and three times per frame | identical `shasum` | The audio arrives once per frame and every draw shares the frame's SetTime, as in Resolume; the engine takes no steps on a repeated time, so there is nothing to round. |
 
 ### The sweep
 
@@ -466,6 +536,107 @@ across.
 - **The fragment shader is over MSVC's 16 KB literal cap**, so it is two adjacent
   raw strings and `verify.sh`'s extractor joins them. The extractor now fails if
   it finds fewer than two shaders, because "extracted nothing" used to pass.
+- **Five things Resolume does that no check did, until v0.2.1**: the clock's switch,
+  straight alpha, the host's GL state, the font upload's texture unit and a shell for
+  `mkdir`. See the next section.
+
+## What a host does that no other check does
+
+Every check above drives the plugin the way the harness likes: a clock forced to
+seconds, a fresh context, one draw per frame. Resolume does none of those. Each of
+these was a shipped bug somewhere in the fleet, and the first five were shipped here in
+v0.2.0. `ndtest`'s "What a host does" group holds them (`--hostclock`, `--lifecycle`,
+`--alpha`, `--glstate`), with verify.sh's repeat draws.
+
+- **The clock's switch to the host's time was a jump.** Resolume sends milliseconds
+  from a clock nowhere near zero (88,113,550 ms a minute after a launch on the Mac).
+  `Clock` runs on the real clock until four votes settle the unit, and v0.2.0 then read
+  the host's raw value: one interval of 88,113 s, clamped to a quarter of a second, about
+  five frames after every instance began. Now `Seconds()` carries on from where the real
+  clock had got to and moves by the host's steps (Clock.h, "The switch is not a jump").
+  No harness could see it, because ndtest and the demo force seconds before the first
+  reading. `--hostclock` leaves the unit to the plugin.
+- **Resolume reads a source's output as straight alpha.** The fleet measured a source's
+  0.5 written premultiplied arriving as 64. v0.2.0's shader premultiplied (its comment
+  said Resolume composites premultiplied), so the alpha, Mix included, was applied
+  twice and every soft edge was dark. The shader now writes straight colour, with no colour where alpha is 0,
+  and weights the lamp, glass and wear by the face's share of the pixel's colour
+  (`inside / c.a`), not by coverage: over a transparent background an edge pixel is all
+  face at part alpha. `uPremultiplied` exists for the browser demo's canvas, which is
+  premultiplied; no FFGL host sets it. `--alpha`.
+- **`ffglex::Scoped*` would not have fixed the GL state.** They reset to 0 on the way
+  out, not to what the host had. v0.2.0 unbound by hand and still left blend and depth
+  test off, the active unit on 0 with nothing bound there, no program, no VAO, the host's
+  FBO on both targets, its own viewport and the unpack alignment at 4. `SavedGlState`
+  (Render.h) saves what it will touch and restores exactly that, around InitGL's font
+  upload, `Renderer::Draw` and the VFD's draw. `--glstate` checks more than it saves
+  (pack alignment, blend function, scissor, clear colour, unit 3) because a draw must
+  not touch those either.
+- **InitGL's font upload landed on the host's active unit.** It bound the font with
+  whatever `glActiveTexture` the host had left. `SavedGlState::Save` now leaves the active
+  unit on 0, the unit both draws use, and `Restore` puts the host's back.
+- **`std::system( "mkdir -p '<path>'" )`** forked a shell from the host (5.5 ms here, 3 to
+  8 ms across the fleet) and a quote in the path ended the quoting, so nothing was made
+  and nothing logged. macOS and Linux now call mkdir(2) on each prefix; Windows already
+  used `CreateDirectoryA` per prefix and is unchanged. The constructor itself is checked
+  for microseconds, because Arena 7.29 tears the SDK's prototype down on one thread while
+  it builds the next instance on another (`--lifecycle`).
+- **Resolume draws each instant two or three times** (preview, output, thumbnails) at
+  one SetTime. needle already took a clock reading rather than a delta, so a repeated
+  time advanced nothing; verify.sh's "repeat draws" now holds that for every Type.
+
+## Arena-native presets
+
+Six presets in Resolume's own preset menu (v0.2.1), written by the plugin itself the
+first time Arena or Avenue loads it, into
+`Documents/Resolume <Edition>/Presets/Sources/SW Needle/` (a source, so `Sources`, not
+`Video Effects`). The machinery is the fleet kit in `stoatworks-backend/resolume-presets/`
+(its README is the reference); this repo carries only vendored copies and data:
+
+```
+presets/arena.json            what the presets are (names + values, by control name)
+presets/arena-schema.json     what Arena calls each control, harvested from Arena itself
+presets/arena/**.xml          generated, committed, compiled into the plugin
+cmake/ArenaPresets.cmake      turns the XML into a C++ array (vendored)
+source/ArenaPresets.{h,cpp}   writes them out with a ledger (vendored)
+```
+
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are **vendored**. Fix them
+  in the backend and re-run its `sync.sh`, never the copies here.
+- To change a preset: edit `presets/arena.json`, run `arena_presets.py build .`, commit
+  the regenerated XML, and reconfigure CMake (each XML file is a `CMAKE_CONFIGURE_DEPENDS`,
+  so the next build re-runs configure). verify.sh's "Arena presets" step runs
+  `arena_presets.py build . --check` and fails if the XML is stale; without the kit
+  (`~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py`, or
+  `ARENA_PRESETS_KIT`) it skips and says the XML is unchecked. `arena_presets.py harvest`
+  refreshes the schema from a running Arena, and its `check` confirms in Arena that every
+  preset is listed and gives the values asked for.
+- `installBundled()` is called at the end of the constructor, so the presets are on disk
+  before Arena lists them on its first launch. It runs once per process
+  (`std::call_once`), does nothing and logs nothing outside Arena and Avenue (the harness
+  and oxbow stay silent), and never throws. `STOATWORKS_ARENA_PRESETS=off` stops it with
+  one log line.
+- **Its log line opens the log early.** The installer logs once, from the first
+  constructor, before any InitGL has called `diag::init`, so its log function
+  (`presetLog` in Needle.cpp) calls `diag::init` first. Once the ledger says this set is
+  installed, the run is skipped and logs nothing.
+- The ledger (`~/Library/Application Support/Stoatworks/arena-presets/ND01-arena.txt`,
+  `%APPDATA%\Stoatworks\arena-presets\` on Windows) is what lets it update a file it
+  wrote and leave one the operator edited or deleted. A missing `SW Needle` folder means
+  a reset, and everything is installed again.
+- **Arena's REST lists only the shown controls**, and needle hides what the current Type
+  and Standard cannot reach, so the schema was harvested from a VU at its defaults (26
+  controls). The presets cannot set Rise, Fall, Overshoot, Peak Hold, Hold Decay,
+  Persistence or the VFD's six (Bands, Multiplex Rate, Shutter, Audio Input, Rescan
+  Inputs, Status Lamp); those stay as the user left them. Every meter preset sets Standard
+  on, so the free ballistics do not act anyway.
+- `keep` (never stored): Reference Level, Sensitivity, Bin Law, Size, Position X/Y,
+  Rotation, Mix, Audio. **VFD Display** sets Type, Background and the Back colour only
+  and `leave`s the twelve meter controls the VFD hides; it shows nothing until an Audio
+  Input is chosen.
+- The VU and PPM presets are Mono: a Stereo Pair of dials at the default Size (0.55) is
+  wider than a 16:9 frame. Known, and unchanged.
+- The browser demo has no Resolume preset folder: see "Type = VFD", below, for the stub.
 
 ## Design decisions, made rather than asked
 
@@ -695,6 +866,12 @@ display). The rotation's sign then passed the first `--geometry` too, because
 with every segment lit the turned display is symmetric: a mirror of it is
 itself. The check now lights only the lower segments.
 
+Two of the table's originals, `float g = 1.0;` and `float fromBottom = …`, carry
+indentation that does not match the shader's exactly (already so on the v0.2.0 tree).
+They still apply, because mutate.sh ignores leading whitespace when it matches. The
+table above is the 2026-11-16 run; v0.2.1 changed the shader's last lines (straight
+alpha) and touched none of the mutated lines.
+
 The lamp mutant first counted 12 failed assertions. That run was before
 `--devices` cleared `NEEDLE_NO_DEVICES`, which mutate.sh exports, so the gate was
 refusing the scripted device as well. Re-run on the committed tree it fails 9:
@@ -856,7 +1033,10 @@ raw string, and the joined fragment text, character for character, fails if
 `kFragmentShader` stops being exactly two raw strings, and rejects any backslash
 but the one escaped backtick. `tools/verify.sh` runs it as "demo shaders". One
 program, one triangle from `gl_VertexID`, the R8 font texture — the same single
-pass as `Renderer::Draw`.
+pass as `Renderer::Draw`. Since v0.2.1 the shader writes straight alpha unless
+`uPremultiplied` is set; the page's WebGL canvas composites premultiplied, so
+`plugin.js` sets it to 1 (and `glue.cpp` calls `SetPremultipliedOutput( true )`
+for the VFD). Nothing else sets it.
 
 **Everything on the CPU is a port that only a reader checks.** Standards (the
 closed-form ζ, ωn by bisection, the PPM taus), Movement (RK4 with dry friction,
@@ -926,7 +1106,7 @@ hold bar) and the magic eye rendered as a stereo pair on the ramp.
 ### Type = VFD: the plugin, compiled to WebAssembly (v0.2.0)
 
 `demo/needle-core.{js,wasm}` is `source/Needle.cpp` and everything it calls —
-every `source/*.cpp` but `SourcePlugin.cpp` — with earshot (`EARSHOT_CAPTURE=OFF`:
+every `source/*.cpp` but `SourcePlugin.cpp` and `ArenaPresets.cpp` — with earshot (`EARSHOT_CAPTURE=OFF`:
 `NoCapture.cpp`, no miniaudio, so **no device backend exists in the module**)
 and the FFGL SDK's plugin classes, compiled unmodified by
 `demo/tools/build-wasm.sh` (woofer's recipe; emscripten, `-D__linux__=1` for the
@@ -937,6 +1117,15 @@ commit and the CMakeLists version. **Anything under `source/` or
 `external/earshot/` changed — a version bump and a regenerated
 `StoatworksAbout.h` included — means rerun `demo/tools/build-wasm.sh`**;
 `check_shaders.py` (verify's "demo shaders") fails until you do.
+
+**The preset installer is not compiled into the wasm** (v0.2.1). The constructor
+calls `installBundled()`, but the bundled presets are an array `cmake/ArenaPresets.cmake`
+generates, and the wasm build is a hand-kept source list with no CMake; a browser has no
+Resolume preset folder either. So `build-wasm.sh`'s source loop lets `ArenaPresets`
+through alongside `SourcePlugin` without compiling it, and links
+`demo/wasm/arena_presets_stub.cpp`, an empty `installBundled`, in its place (hashed into
+`inputs.sha256` with the other inputs). `check_shaders.py` lists `ArenaPresets.cpp` with
+`SourcePlugin.cpp` in `REGISTRATION`, the sources it does not expect in the manifest.
 
 `demo/wasm/glue.cpp` is the host (construct, read declarations through the
 SDK's getters, SetFloatParameter, SetTime, ProcessOpenGL into the page's
@@ -1016,19 +1205,25 @@ rate with whole scans per 1/60 s.
     source/Audio.*            the host's spectrum, and what is assumed about it.
     source/Controls.h         0..1 host parameters to physical units.
     source/Shaders.cpp        coverage, from geometry the CPU already decided.
-    source/Render.*           one triangle into the host's framebuffer.
+    source/Render.*           one triangle into the host's framebuffer, and
+                              SavedGlState, which hands the host's GL state back.
     source/Needle.*           the plugin: parameters, layout, the frame path.
     source/Diag.*             a log file, for the meter that never moves.
+    source/ArenaPresets.*     writes Resolume's preset menu (vendored).
+    presets/arena.json        the presets; presets/arena/**.xml built from it.
+    cmake/ArenaPresets.cmake  compiles the XML in (vendored).
     source/Vfd.*              the VFD: vfd::Input (the only caller of earshot),
                               vfd::Display (columns, segments, the hold),
                               vfd::Picture (pixels, on the CPU).
     source/VfdShaders.cpp     the VFD's own fragment shader.
     source/VfdRender.*        its program, compiled on the first VFD frame.
     external/earshot/         an unpatched earshot snapshot (SNAPSHOT).
-    source/{Clock,Font}.*     carried from graticule.
+    source/{Clock,Font}.*     carried from graticule (Clock's switch to the host's
+                              time changed in v0.2.1).
     tools/ndtest/             the offline harness (Vfd.inc: the VFD's checks).
     tools/mutate.sh           one-character mutants of the VFD shader.
     tools/sweep.py            no control is silently dead.
     tools/verify.sh           all of it.
     demo/                     the browser demo: plugin.js (shaders verbatim,
-                              the CPU half ported), tools/check_shaders.py.
+                              the CPU half ported), tools/check_shaders.py,
+                              wasm/ (the VFD's glue, and the presets stub).
