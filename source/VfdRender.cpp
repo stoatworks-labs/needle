@@ -1,5 +1,6 @@
 #include "VfdRender.h"
 
+#include "Render.h"
 #include "Shaders.h"
 #include "VfdShaders.h"
 
@@ -39,6 +40,8 @@ void Renderer::Draw( const Picture& pic, GLuint hostFBO )
 	if( !mReady || pic.width <= 0 || pic.height <= 0 )
 		return;
 
+	SavedGlState host;
+	host.Save();
 	glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
 	glViewport( 0, 0, pic.width, pic.height );
 	glDisable( GL_DEPTH_TEST );
@@ -66,11 +69,11 @@ void Renderer::Draw( const Picture& pic, GLuint hostFBO )
 	glUniform3f( at( "uBackCol" ), pic.back[ 0 ], pic.back[ 1 ], pic.back[ 2 ] );
 	glUniform1f( at( "uBackA" ), pic.backAlpha );
 	glUniform1f( at( "uMix" ), pic.mix );
+	glUniform1i( at( "uPremultiplied" ), mPremultiplied ? 1 : 0 );
 
 	glBindVertexArray( mVao );
 	glDrawArrays( GL_TRIANGLES, 0, 3 );
 
-	glBindVertexArray( 0 );
-	glUseProgram( 0 );
+	host.Restore();
 }
 } // namespace needle::vfd

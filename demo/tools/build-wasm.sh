@@ -81,7 +81,9 @@ SDK_SOURCES="ffgl/FFGLPluginManager ffgl/FFGLPluginSDK ffgl/FFGLLog ffglex/FFGLS
 for file in source/*.cpp source/meter/*.cpp; do
 	name="${file#source/}"
 	name="${name%.cpp}"
-	[[ "$name" == SourcePlugin || " $PLUGIN_SOURCES " == *" $name "* ]] \
+	# ArenaPresets.cpp writes Resolume's preset folder; a browser has none, and
+	# the presets it installs are compiled in by CMake. demo/wasm's stub stands in.
+	[[ "$name" == SourcePlugin || "$name" == ArenaPresets || " $PLUGIN_SOURCES " == *" $name "* ]] \
 		|| { echo "source/$name.cpp is not in PLUGIN_SOURCES -- add it, or say why it is left out" >&2; exit 1; }
 done
 # And every earshot source but the two miniaudio files, so a new one in a new
@@ -118,6 +120,7 @@ for name in $SDK_SOURCES; do
 done
 compile demo/wasm/glue.cpp -O3 "${SDK_PLATFORM[@]}"
 compile demo/wasm/gl_shim.cpp -O3
+compile demo/wasm/arena_presets_stub.cpp -O3 "${SDK_PLATFORM[@]}"
 
 LINK=(
 	-O3
@@ -144,7 +147,7 @@ LINK=(
 	for name in $EARSHOT_SOURCES; do shasum -a 256 "$ES/src/$name.cpp"; done
 	for header in "$ES"/src/*.h "$ES"/include/earshot/*.h; do shasum -a 256 "$header"; done
 	for name in $SDK_SOURCES; do shasum -a 256 "$SDK/$name.cpp"; done
-	shasum -a 256 demo/wasm/glue.cpp demo/wasm/gl_shim.cpp demo/tools/build-wasm.sh
+	shasum -a 256 demo/wasm/glue.cpp demo/wasm/gl_shim.cpp demo/wasm/arena_presets_stub.cpp demo/tools/build-wasm.sh
 	shasum -a 256 demo/needle-core.js demo/needle-core.wasm
 } > demo/wasm/inputs.sha256
 

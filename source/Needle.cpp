@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "ArenaPresets.h"
 #include "Audio.h"
 #include "Diag.h"
 #include "Font.h"
@@ -71,6 +72,18 @@ constexpr MarkSpec kPpmMarks[] = {
 	{ -12.0, "1" }, { -8.0, "2" }, { -4.0, "3" }, { 0.0, "4" },
 	{ 4.0, "5" }, { 8.0, "6" }, { 12.0, "7" },
 };
+} // namespace
+
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	diag::init();
+	diag::info( message );
+}
 } // namespace
 
 NeedlePlugin::NeedlePlugin()
@@ -206,6 +219,12 @@ NeedlePlugin::NeedlePlugin()
 	ApplyVisibility( false );
 
 	mEngine.SetSettings( CurrentSettings() );
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process, at Arena's plugin scan
+	// (the one constructor that has no instance being torn down beside it),
+	// and nothing outside Resolume. Its one log line opens the log early.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 void NeedlePlugin::ApplyVisibility( bool raise )
@@ -633,20 +652,32 @@ Frame NeedlePlugin::BuildFrame( int width, int height ) const
 	return f;
 }
 
+double NeedlePlugin::TickClock()
+{
+	mClock.Tick( mHostTime, mHostTimeSeen );
+	diag::stateChanged( mTag + "clock", mTag + "host clock is " + mClock.Unit() );
+	return mClock.Seconds();
+}
+
+void NeedlePlugin::SetPremultipliedOutput( bool premultiplied )
+{
+	mRenderer.SetPremultiplied( premultiplied );
+	mVfdRenderer.SetPremultiplied( premultiplied );
+}
+
 FFResult NeedlePlugin::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 {
 	if( pGL == nullptr || !mGlReady )
 		return FF_FAIL;
 
-	mClock.Tick( mHostTime, mHostTimeSeen );
-	diag::stateChanged( mTag + "clock", mTag + "host clock is " + mClock.Unit() );
+	const double seconds = TickClock();
 
 	const int width  = static_cast< int >( currentViewport.width );
 	const int height = static_cast< int >( currentViewport.height );
 	if( width <= 0 || height <= 0 )
 		return FF_SUCCESS;
 
-	AdvanceEngine( mClock.Seconds() );
+	AdvanceEngine( seconds );
 
 	// The VFD: its own audio, its own picture, its own program. Everything on
 	// the far side of this branch is v0.1.2's path, untouched.
@@ -656,7 +687,7 @@ FFResult NeedlePlugin::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 			mVfdDisplay.Reset();
 		mVfdWidth  = width;
 		mVfdHeight = height;
-		AdvanceVfd( mClock.Seconds() );
+		AdvanceVfd( seconds );
 		if( !mVfdRenderer.Ensure() )
 		{
 			diag::stateChanged( mTag + "vfd", mTag + "VFD: " + mVfdRenderer.Note() );

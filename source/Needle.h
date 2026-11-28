@@ -80,6 +80,20 @@ public:
 	/// harness calls it directly when it wants no GL involved.
 	void AdvanceEngine( double hostSeconds );
 
+	/// The frame path's first step: read the host's last `SetTime` through
+	/// `Clock` and return the engine's seconds. `ProcessOpenGL` begins with
+	/// `AdvanceEngine( TickClock() )`; `ndtest --hostclock` makes the same two
+	/// calls with no GL, on a clock a host's timing is scripted into.
+	double TickClock();
+	const char* ClockUnit() const { return mClock.Unit(); }
+
+	/// What the output's alpha means. **Straight, by default and for every
+	/// FFGL host**: Resolume reads a source's output as straight alpha (the
+	/// fleet measured a source's 0.5 arriving as 64 when it was written
+	/// premultiplied). Only a compositor that wants premultiplied colour asks
+	/// for it -- the browser demo, whose WebGL canvas is premultiplied.
+	void SetPremultipliedOutput( bool premultiplied );
+
 	const Engine& EngineState() const { return mEngine; }
 
 	/// For the harness, which sends seconds and wants the movement where the

@@ -31,6 +31,7 @@ uniform vec3  uLampCol;
 uniform vec3  uBackCol;
 uniform float uBackA;
 uniform float uMix;
+uniform int   uPremultiplied;// 0: straight alpha, what an FFGL host reads
 
 float cov( float d ) { return clamp( 0.5 - d, 0.0, 1.0 ); }
 
@@ -142,7 +143,11 @@ void main()
 
 	c.a   = clamp( c.a * uMix, 0.0, 1.0 );
 	c.rgb = clamp( c.rgb, 0.0, 1.0 );
-	fragColour = vec4( c.rgb * c.a, c.a );
+	// Straight, as Resolume reads a source (Shaders.cpp says why); the demo's
+	// canvas asks for premultiplied.
+	if( c.a <= 0.0 )
+		c = vec4( 0.0 );
+	fragColour = uPremultiplied != 0 ? vec4( c.rgb * c.a, c.a ) : c;
 }
 )";
 

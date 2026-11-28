@@ -14,13 +14,21 @@
 #                 its overshoot, the PPM's fall-back, the 3 dB ladder, the
 #                 eye's shadow -- measured against the CPU engine at its
 #                 oversampled rate, with NO GL context anywhere near them
+#   host clock    Resolume's own clock -- milliseconds from 88,113,550, each
+#                 instant drawn three times -- with the unit left to the
+#                 plugin: no frame jumps and the ballistics keep their times;
+#                 and a constructor in microseconds, with no shell anywhere
 #   pixels        and the one check that does read pixels: that the shader
 #                 draws where the CPU said, at two rasters
+#   host GL       the output is straight alpha, as Resolume reads a source,
+#                 and the host's GL state is handed back as it was found
 #   vfd           the VFD spectrum analyser: its bands against IEC 61260 and
 #                 its hold in audio time with no GL; its pictures at two
 #                 rasters on the GPU AND on Apple's software renderer; every
 #                 negative control caught; and VFD off never touching CoreAudio
-#   pipe          a reader that hangs up gets exit 1, never SIGPIPE's 141
+#   pipe          a reader that hangs up gets exit 1, never SIGPIPE's 141;
+#                 and every Type draws the same clip whether each frame is
+#                 drawn once or three times at the same SetTime
 #   earshot       only source/Vfd.cpp includes earshot, so nothing else in the
 #                 plugin can reach an audio device
 #   sweep         does every control change the picture
@@ -208,7 +216,7 @@ fi
 # no opinion about ANSI C16.5.
 #---------------------------------------------------------------------------
 step "physics (no GL)"
-for t in ballistics ppm steps eye prime rate friction pair defaults free visible names font; do
+for t in ballistics ppm steps eye prime rate friction pair defaults free visible names font hostclock lifecycle; do
 	log="/tmp/needle-$t.log"
 	if "$BUILD/ndtest" "--$t" >"$log" 2>&1; then
 		pass "ndtest --$t"
@@ -225,6 +233,25 @@ else
 	fail "ndtest --pixels -- see /tmp/needle-pixels.log"
 	grep -E "FAIL" /tmp/needle-pixels.log | head -8
 fi
+
+#---------------------------------------------------------------------------
+# What the host expects of a source's output and of its GL context. --alpha:
+# Resolume reads a source as STRAIGHT alpha (the fleet measured a source's
+# 0.5 written premultiplied arriving as 64), so v0.2.0's premultiplied output
+# darkened every soft edge and squared Mix. --glstate: the host's FBOs,
+# viewport, program, VAO, texture units, unpack alignment, blend and depth
+# are as it left them, after InitGL and after every Type's draws.
+#---------------------------------------------------------------------------
+step "host GL (straight alpha, state handed back)"
+for t in alpha glstate; do
+	log="/tmp/needle-$t.log"
+	if NEEDLE_NO_DEVICES=1 "$BUILD/ndtest" "--$t" >"$log" 2>&1; then
+		pass "ndtest --$t"
+	else
+		fail "ndtest --$t -- see $log"
+		grep -E "FAIL" "$log" | head -6
+	fi
+done
 
 #---------------------------------------------------------------------------
 # The VFD. The same split as above: the bank and the hold are measured with no
@@ -309,6 +336,36 @@ else
 	fail "a whole clip: exit $s, $bytes bytes (want 0 and $(( 3 * 320 * 180 * 4 )))"
 fi
 
+# Repeat draws. Resolume draws one instant several times -- preview, output,
+# thumbnails -- with the same SetTime, so a clip drawn once per frame and the
+# same clip drawn three times per frame (--repeat 3, the last draw kept) must
+# be the same bytes, for every Type, through a burst that rises and falls.
+# The meters' spectrum and the VFD's audio arrive once per frame, as a host's
+# do.
+step "repeat draws"
+spectrum="$( mktemp -t needle-burst )"
+python3 - "$spectrum" <<'BURST_PY'
+import sys
+# 20 frames of silence, 40 at 0 VU (an SDK volume of -18 dB), 60 of silence.
+loud = 10 ** ( -18 / 20 )
+with open( sys.argv[ 1 ], "w" ) as f:
+	for n in range( 120 ):
+		v = loud if 20 <= n < 60 else 0.0
+		f.write( " ".join( [ repr( v ) ] * 64 ) + "\n" )
+BURST_PY
+for type in 0 1 2 3 4; do
+	once=$( NEEDLE_NO_DEVICES=1 "$BUILD/ndtest" --pipe --size 160x90 --fps 60 --frames 120 --spectrum "$spectrum" \
+		--burst 1000 --set Type=$type 2>/dev/null | shasum | cut -c1-16 )
+	thrice=$( NEEDLE_NO_DEVICES=1 "$BUILD/ndtest" --pipe --size 160x90 --fps 60 --frames 120 --spectrum "$spectrum" \
+		--burst 1000 --set Type=$type --repeat 3 2>/dev/null | shasum | cut -c1-16 )
+	if [ -n "$once" ] && [ "$once" = "$thrice" ]; then
+		pass "Type $type: once and three times per frame, the same 120 frames ($once)"
+	else
+		fail "Type $type: drawn three times per frame the clip differs ($once against $thrice)"
+	fi
+done
+rm -f "$spectrum"
+
 # The rule that keeps the meters off the audio hardware is structural: earshot
 # is reachable from one file.
 step "earshot"
@@ -388,6 +445,22 @@ fi
 
 step "cost"
 "$BUILD/ndtest" --bench 2>/dev/null | sed 's/^/   /'
+
+# ---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+# ---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	pass "presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
+fi
 
 printf '\n'
 if [ "$failures" -eq 0 ]; then

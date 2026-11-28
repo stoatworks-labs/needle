@@ -477,6 +477,9 @@ EMSCRIPTEN_KEEPALIVE Instance* nd_new()
 {
 	Instance* instance = new Instance();
 	instance->plugin.ForceSecondsClock();
+	// The plugin writes straight alpha, as Resolume reads a source; the page's
+	// WebGL2 canvas composites premultiplied (vendor/gl.js), so it asks.
+	instance->plugin.SetPremultipliedOutput( true );
 	return instance;
 }
 

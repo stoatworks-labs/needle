@@ -1,0 +1,236 @@
+{
+  "SW Needle": {
+    "uid": "ND01",
+    "kind": "source",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Type",
+        "type": "choice",
+        "options": [
+          "VU",
+          "PPM",
+          "Bargraph",
+          "Magic Eye",
+          "VFD"
+        ],
+        "default": "VU",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Count",
+        "type": "choice",
+        "options": [
+          "Mono",
+          "Stereo Pair"
+        ],
+        "default": "Mono",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Reference Level",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.550000011920929
+      },
+      {
+        "name": "Sensitivity",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Bin Law",
+        "type": "choice",
+        "options": [
+          "Magnitude",
+          "Power"
+        ],
+        "default": "Magnitude",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Standard",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "name": "Face Red",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.9300000071525574
+      },
+      {
+        "name": "Face Green",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.8999999761581421
+      },
+      {
+        "name": "Face Blue",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.7900000214576721
+      },
+      {
+        "name": "Needle Red",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.10000000149011612
+      },
+      {
+        "name": "Needle Green",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.09000000357627869
+      },
+      {
+        "name": "Needle Blue",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.07999999821186066
+      },
+      {
+        "name": "Scale Style",
+        "type": "choice",
+        "options": [
+          "Full",
+          "Marks Only",
+          "Plain",
+          "None"
+        ],
+        "default": "Full",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Lamp",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3499999940395355
+      },
+      {
+        "name": "Glass",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.25
+      },
+      {
+        "name": "Wear",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Size",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.550000011920929
+      },
+      {
+        "name": "Position X",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Position Y",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Rotation",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Background",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Back Red",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.03999999910593033
+      },
+      {
+        "name": "Back Green",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.03999999910593033
+      },
+      {
+        "name": "Back Blue",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.05000000074505806
+      },
+      {
+        "name": "Mix",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      },
+      {
+        "name": "Audio",
+        "type": "choice",
+        "options": [
+          "Local",
+          "Composition",
+          "External"
+        ],
+        "default": "Composition",
+        "values": [
+          2.0,
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      }
+    ]
+  }
+}

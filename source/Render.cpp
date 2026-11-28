@@ -36,6 +36,42 @@ void SetI4( GLuint program, const char* name, int a, int b, int c, int d )
 }
 } // namespace
 
+void SavedGlState::Save()
+{
+	glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo );
+	glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &readFbo );
+	glGetIntegerv( GL_VIEWPORT, viewport );
+	glGetIntegerv( GL_CURRENT_PROGRAM, &program );
+	glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &vao );
+	glGetIntegerv( GL_UNPACK_ALIGNMENT, &unpackAlignment );
+	blend     = glIsEnabled( GL_BLEND );
+	depthTest = glIsEnabled( GL_DEPTH_TEST );
+	glGetIntegerv( GL_ACTIVE_TEXTURE, &activeTexture );
+	glActiveTexture( GL_TEXTURE0 );
+	glGetIntegerv( GL_TEXTURE_BINDING_2D, &texture0 );
+}
+
+void SavedGlState::Restore() const
+{
+	glActiveTexture( GL_TEXTURE0 );
+	glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( texture0 ) );
+	glActiveTexture( static_cast< GLenum >( activeTexture ) );
+	glPixelStorei( GL_UNPACK_ALIGNMENT, unpackAlignment );
+	glBindVertexArray( static_cast< GLuint >( vao ) );
+	glUseProgram( static_cast< GLuint >( program ) );
+	glBindFramebuffer( GL_DRAW_FRAMEBUFFER, static_cast< GLuint >( drawFbo ) );
+	glBindFramebuffer( GL_READ_FRAMEBUFFER, static_cast< GLuint >( readFbo ) );
+	glViewport( viewport[ 0 ], viewport[ 1 ], viewport[ 2 ], viewport[ 3 ] );
+	if( blend )
+		glEnable( GL_BLEND );
+	else
+		glDisable( GL_BLEND );
+	if( depthTest )
+		glEnable( GL_DEPTH_TEST );
+	else
+		glDisable( GL_DEPTH_TEST );
+}
+
 bool Renderer::InitGL()
 {
 	if( mReady )
@@ -60,17 +96,18 @@ bool Renderer::InitGL()
 	{
 	}
 	const std::vector< uint8_t > pixels = font::Texture();
+	SavedGlState host;
+	host.Save();// the upload binds a texture on unit 0 and sets the unpack alignment
 	glGenTextures( 1, &mFont );
 	glBindTexture( GL_TEXTURE_2D, mFont );
 	glPixelStorei( GL_UNPACK_ALIGNMENT, 1 );
 	glTexImage2D( GL_TEXTURE_2D, 0, GL_R8, font::kTextureWidth, font::kTextureHeight, 0, GL_RED,
 				  GL_UNSIGNED_BYTE, pixels.data() );
-	glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
-	glBindTexture( GL_TEXTURE_2D, 0 );
+	host.Restore();
 
 	const GLenum err = glGetError();
 	if( err != GL_NO_ERROR )
@@ -106,6 +143,8 @@ void Renderer::Draw( const Frame& f, GLuint hostFBO )
 	if( !mReady || f.width <= 0 || f.height <= 0 )
 		return;
 
+	SavedGlState host;
+	host.Save();
 	glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
 	glViewport( 0, 0, f.width, f.height );
 	glDisable( GL_DEPTH_TEST );
@@ -131,6 +170,7 @@ void Renderer::Draw( const Frame& f, GLuint hostFBO )
 	SetF( prog, "uGlass", f.glass );
 	SetF( prog, "uWear", f.wear );
 	SetF( prog, "uMix", f.mix );
+	SetI( prog, "uPremultiplied", mPremultiplied ? 1 : 0 );
 
 	{
 		GLfloat a[ 8 ] = {}, b[ 8 ] = {}, c[ 8 ] = {}, d[ 8 ] = {}, e[ 8 ] = {};
@@ -213,10 +253,8 @@ void Renderer::Draw( const Frame& f, GLuint hostFBO )
 	glBindVertexArray( mVao );
 	glDrawArrays( GL_TRIANGLES, 0, 3 );
 
-	// ---- hand the context back ---------------------------------------------
-	glBindVertexArray( 0 );
-	glBindTexture( GL_TEXTURE_2D, 0 );
-	glUseProgram( 0 );
+	// ---- hand the context back, as it was found -----------------------------
+	host.Restore();
 }
 
 } // namespace needle

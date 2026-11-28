@@ -83,8 +83,10 @@ GLUE = "demo/wasm/glue.cpp"
 MANIFEST = "demo/wasm/inputs.sha256"
 OUTPUTS = ("demo/needle-core.js", "demo/needle-core.wasm")
 # What build-wasm.sh does not compile: the registration (the page does its
-# job) and earshot's device backend (EARSHOT_CAPTURE=OFF).
-REGISTRATION = ("SourcePlugin.cpp",)
+# job), the Arena preset installer (demo/wasm/arena_presets_stub.cpp stands in:
+# a browser has no Resolume preset folder) and earshot's device backend
+# (EARSHOT_CAPTURE=OFF).
+REGISTRATION = ("SourcePlugin.cpp", "ArenaPresets.cpp")
 NOT_COMPILED = ("Miniaudio.cpp", "MiniaudioImpl.cpp")
 DEVICE_APIS = ("getUserMedia", "enumerateDevices", "mediaDevices")
 # ndtest's signal functions the glue carries: (file, what, regex for the

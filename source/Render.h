@@ -124,6 +124,32 @@ struct Frame
 	static constexpr int kMaxText  = 64;
 };
 
+/**
+	The host's GL state, as the plugin found it, put back exactly.
+
+	A plugin shares the host's context, so whatever it leaves bound or enabled
+	is the host's next draw's state. v0.2.0 left blend and depth test off, the
+	active unit on 0 with nothing bound there, no program, no VAO, the host's
+	FBO bound for both reading and drawing, the viewport its own and the
+	unpack alignment at 4, whatever the host had. `ffglex::Scoped*` would not
+	do instead: they reset to 0 on the way out rather than to what was there.
+	`ndtest --glstate` holds every field below, on every Type.
+
+	`Save` leaves the active unit on 0, which is the unit both draws use.
+*/
+struct SavedGlState
+{
+	GLint     drawFbo = 0, readFbo = 0;
+	GLint     viewport[ 4 ] = { 0, 0, 0, 0 };
+	GLint     program = 0, vao = 0;
+	GLint     activeTexture = GL_TEXTURE0, texture0 = 0;
+	GLint     unpackAlignment = 4;
+	GLboolean blend = GL_FALSE, depthTest = GL_FALSE;
+
+	void Save();
+	void Restore() const;
+};
+
 class Renderer
 {
 public:
@@ -135,6 +161,10 @@ public:
 
 	void Draw( const Frame& frame, GLuint hostFBO );
 
+	/// Straight alpha (false, every FFGL host) or premultiplied (the browser
+	/// demo's canvas). See NeedlePlugin::SetPremultipliedOutput.
+	void SetPremultiplied( bool premultiplied ) { mPremultiplied = premultiplied; }
+
 	const std::string& Note() const { return mNote; }
 
 private:
@@ -142,7 +172,8 @@ private:
 	GLuint             mVao  = 0;
 	GLuint             mFont = 0;
 
-	bool        mReady = false;
+	bool        mReady         = false;
+	bool        mPremultiplied = false;
 	std::string mNote;
 };
 

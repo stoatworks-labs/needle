@@ -8,6 +8,8 @@
 
 #if defined( _WIN32 )
 	#include <windows.h>
+#else
+	#include <sys/stat.h>
 #endif
 
 namespace needle::diag
@@ -73,8 +75,12 @@ void createDirectories( const std::string& path )
 	}
 	CreateDirectoryA( path.c_str(), nullptr );
 #else
-	std::string command = "mkdir -p '" + path + "'";
-	(void)std::system( command.c_str() );
+	// mkdir(2) on each prefix, never a shell. `std::system( "mkdir -p '...'" )`
+	// forked the host (3-8 ms of the frame InitGL runs in, measured across the
+	// fleet) and broke on a quote in the path, which then logged nothing.
+	for( size_t i = 1; i <= path.size(); ++i )
+		if( i == path.size() || path[ i ] == '/' )
+			(void)::mkdir( path.substr( 0, i ).c_str(), 0755 );
 #endif
 }
 

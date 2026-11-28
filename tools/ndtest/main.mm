@@ -28,6 +28,23 @@
 	    --pixels      the shader draws where the CPU said, at two rasters
 	    --bench       ms/frame at 720p, 1080p and 4K, and the VFD at 720p and 1080p
 
+	  What a host does that nothing above does:
+
+	    --hostclock   Resolume's clock -- milliseconds from 88,113,550, every
+	                  instant drawn once and three times -- with the unit left
+	                  to the plugin: no frame jumps, and the VU, PPM and hold
+	                  bar keep their times (no GL)
+	    --lifecycle   64 constructors under a millisecond each, building no
+	                  audio engine; the log folder made through a quote, a
+	                  space and a $ without a shell (no GL)
+	    --alpha       the output is straight alpha, as Resolume reads a
+	                  source: part-alpha colour is the colour, a soft edge is
+	                  not darkened, Mix 0 is (0,0,0,0); premultiplied only
+	                  when asked (the browser demo)
+	    --glstate     the host's GL state -- FBOs, viewport, program, VAO,
+	                  texture units, alignment, blend, depth -- as found,
+	                  after InitGL and after every Type's draws
+
 	  The VFD (Type = VFD; Vfd.inc, specs/SPEC-needle-vfd.md):
 
 	    --iec         the bands are IEC 61260's: centres, labels, edges, and
@@ -53,7 +70,8 @@
 
 	    --out f.png [--size WxH] [--frames N] [--level dBFS] [--burst ms]
 	                [--set "Name=value" ...]
-	    --pipe        raw RGBA frames on stdout, for the video pipeline
+	    --pipe        raw RGBA frames on stdout, for the video pipeline;
+	                  --repeat N draws each frame N times at one SetTime
 
 	## --pipe
 
@@ -187,6 +205,8 @@
 #include <earshot/earshot.h>
 #include <earshot/testing.h>
 
+#include "Clock.h"
+#include "Diag.h"
 #include "Font.h"
 #include "Needle.h"
 #include "meter/Engine.h"
@@ -2170,8 +2190,9 @@ void pixelsAt( int W, int H )
 		Check( img.is( px, py, needR, needG, needB ),
 			   "and the pointer is there too, got " + img.str( px, py ) );
 
-		// Premultiplied alpha: a transparent background leaves the face
-		// untouched, because coverage inside the face is 1.
+		// A transparent background leaves the face untouched, because
+		// coverage inside the face is 1 (--alpha checks the part-covered
+		// pixels).
 		j.set( PT_BACKGROUND, 0.0f );
 		img = renderFrames( j, t, 2 );
 		probePixel( V, -V.halfW * 0.70f, -V.halfH * 0.70f, px, py );
@@ -2420,6 +2441,535 @@ int runBench()
 #include "Vfd.inc"
 
 //---------------------------------------------------------------------------
+// What Resolume does to a plugin that nothing above does: its clock, its
+// constructor, how it reads alpha, and the GL state it expects back. Each of
+// these was a shipped bug somewhere in the fleet (AGENTS.md, "What a host
+// does that no other check does").
+//---------------------------------------------------------------------------
+namespace
+{
+double g_wall = 0.0;
+double ScriptedWall()
+{
+	return g_wall;
+}
+
+/// Resolume Arena, as measured on the Mac (7.29): SetTime in MILLISECONDS
+/// from a clock that is nowhere near zero (88,113,550 ms a minute after a
+/// launch), and every instant drawn `draws` times -- preview, output,
+/// thumbnails -- 0.3 ms of real time apart, with the same SetTime each time.
+/// The plugin is NOT forced to seconds: its own Clock decides, from the
+/// scripted real clock, exactly as it does in a host. Each frame makes the
+/// calls ProcessOpenGL makes before it draws: TickClock, then AdvanceEngine.
+struct HostRun
+{
+	std::vector< double > deflection;///< channel 0, after the instant's last draw
+	std::vector< double > ppmDb;
+	std::vector< double > holdDb;
+	std::vector< double > engine;    ///< EngineSeconds() after the frame
+	double                maxAdvance = 0.0;
+	std::string           unit;
+};
+
+constexpr double kResolumeStartMs = 88113550.0;
+
+HostRun RunResolume( int draws, int type, int frames, const std::function< double( int ) >& levelDb )
+{
+	Clock::SetWallForTest( ScriptedWall );
+	NeedlePlugin plugin;
+	plugin.SetFloatParameter( PT_TYPE, static_cast< float >( type ) );
+	HostRun r;
+	double  before = 0.0;
+	for( int f = 0; f < frames; ++f )
+	{
+		WriteLevel( plugin, levelDb( f ) );
+		for( int d = 0; d < draws; ++d )
+		{
+			g_wall = 1000.0 + static_cast< double >( f ) / 60.0 + 0.0003 * d;
+			plugin.SetTime( kResolumeStartMs + static_cast< double >( f ) * 1000.0 / 60.0 );
+			plugin.AdvanceEngine( plugin.TickClock() );
+		}
+		const Engine& e   = plugin.EngineState();
+		const double  now = e.EngineSeconds();
+		r.maxAdvance      = std::max( r.maxAdvance, now - before );
+		before            = now;
+		r.deflection.push_back( e.Channel( 0 ).deflection );
+		r.ppmDb.push_back( e.Channel( 0 ).ppmDb );
+		r.holdDb.push_back( e.Channel( 0 ).holdDb );
+		r.engine.push_back( now );
+	}
+	r.unit = plugin.ClockUnit();
+	Clock::SetWallForTest( nullptr );
+	return r;
+}
+
+/// The host time, from frame 0, at which `series` first reaches `wanted`
+/// going `up` (or down), interpolated between frames. -1 if never. Frame i is
+/// i/60 s of the host's clock after frame 0.
+double CrossingSeconds( const std::vector< double >& series, double wanted, bool up, int from = 1 )
+{
+	for( size_t i = static_cast< size_t >( std::max( 1, from ) ); i < series.size(); ++i )
+	{
+		const double a = series[ i - 1 ], b = series[ i ];
+		if( up ? ( a < wanted && b >= wanted ) : ( a > wanted && b <= wanted ) )
+			return ( static_cast< double >( i - 1 ) + ( wanted - a ) / ( b - a ) ) / 60.0;
+	}
+	return -1.0;
+}
+} // namespace
+
+//---------------------------------------------------------------------------
+// --hostclock
+//---------------------------------------------------------------------------
+int runHostClock()
+{
+	std::printf( "Resolume's clock: milliseconds from 88,113,550, each instant drawn\n"
+				 "once and three times, the unit decided by the plugin itself\n\n" );
+
+	const double ref    = -18.0;// an SDK volume of -18 dB is 0 VU at the default Reference Level
+	const double frame  = 1.0 / 60.0;
+	const double oneStep = 1.0 / kEngineRate;
+
+	for( int draws : { 1, 3 } )
+	{
+		std::printf( "  -- %d draw%s per instant\n", draws, draws == 1 ? "" : "s" );
+
+		// The VU from rest, the level at the reference from frame 0: --prime's
+		// measurement, through the host's clock instead of a forced one.
+		const int   frames = 90;
+		const HostRun vu   = RunResolume( draws, 0, frames, [ & ]( int ) { return ref; } );
+		Check( vu.unit == "milliseconds", "the plugin decided the host sends milliseconds (" + vu.unit + ")" );
+		Check( vu.maxAdvance <= frame + 0.001 + oneStep,
+			   "no frame advanced the meters by more than one frame (most: " + F( vu.maxAdvance * 1000.0, 3 ) +
+				   " ms; a frame is " + F( frame * 1000.0, 3 ) + ")" );
+		const double integrated = vu.engine.back();
+		const double elapsed    = static_cast< double >( frames - 1 ) * frame;
+		Check( std::fabs( integrated - elapsed ) <= 0.001 + oneStep,
+			   "the engine integrated the host's " + F( elapsed, 4 ) + " s, not more (" + F( integrated, 4 ) + " s)" );
+		const double rise = CrossingSeconds( vu.deflection, 0.99 * DeflectionFor( ScaleFor( MeterType::Vu ), 1.0 ), true );
+		Check( rise > 0.0 && std::fabs( rise - standards::kVuRiseTime ) < 0.012,
+			   "the VU reaches 99 % in 300 ms of the host's time, to a 60 fps frame (" + F( rise * 1000.0, 2 ) + " ms)" );
+
+		// The PPM's fall-back: three seconds at the reference, then silence.
+		// The interval into frame `quiet` is the first one integrated on
+		// silence, so the fall starts at frame quiet - 1.
+		const int     quiet = 180;
+		const HostRun ppm   = RunResolume( draws, 1, quiet + 240, [ & ]( int f ) { return f < quiet ? ref : -400.0; } );
+		const double  top   = ppm.ppmDb[ static_cast< size_t >( quiet - 1 ) ];
+		const double  fall  = CrossingSeconds( ppm.ppmDb, top - standards::kPpmFallDb, false, quiet ) -
+							 static_cast< double >( quiet - 1 ) * frame;
+		Check( std::fabs( fall - standards::kPpmFallSeconds ) < 0.012,
+			   "the PPM falls 20 dB in 2.8 s of the host's time (" + F( fall, 4 ) + " s from " + F( top, 3 ) + " dB)" );
+
+		// The bargraph's hold bar: the same burst, and how long the bar stays
+		// at its peak once the detector starts to fall.
+		const HostRun bar  = RunResolume( draws, 2, quiet + 180, [ & ]( int f ) { return f < quiet ? ref : -400.0; } );
+		const double  peak = bar.holdDb[ static_cast< size_t >( quiet - 1 ) ];
+		const double  held = CrossingSeconds( bar.holdDb, peak - 0.01, false, quiet ) - static_cast< double >( quiet - 1 ) * frame;
+		const double  want = PeakHoldSeconds( kPeakHoldDefault );
+		Check( std::fabs( held - want ) < frame,
+			   "the hold bar holds for Peak Hold, " + F( want, 3 ) + " s, of the host's time (" + F( held, 4 ) + " s)" );
+	}
+
+	std::printf( "\n  %s\n", failures == 0 ? "PASS" : "FAIL" );
+	return failures == 0 ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
+// --lifecycle
+//---------------------------------------------------------------------------
+int runLifecycle()
+{
+	std::printf( "what a host does before the first frame\n\n" );
+
+	// Arena 7.29 builds the next instance on one thread while another tears
+	// the SDK's prototype down, and instantiateGL reads that prototype again
+	// once the constructor returns: a 16 ms constructor (Spasis listing audio
+	// devices) was overtaken at 11 ms and took Arena down. So: microseconds.
+	// The first is the one Arena's startup scan pays, statics included.
+	std::vector< double > us;
+	for( int i = 0; i < 64; ++i )
+	{
+		const auto start = std::chrono::steady_clock::now();
+		auto*      p     = new NeedlePlugin();
+		const auto end   = std::chrono::steady_clock::now();
+		delete p;
+		us.push_back( std::chrono::duration< double, std::micro >( end - start ).count() );
+	}
+	const double first = us.front();
+	std::vector< double > sorted( us.begin() + 1, us.end() );
+	std::sort( sorted.begin(), sorted.end() );
+	const double slowest = std::max( first, sorted.back() );
+	Check( slowest < 1000.0, "every constructor took under a millisecond (first " + F( first, 1 ) + " us, median " +
+								 F( sorted[ sorted.size() / 2 ], 1 ) + " us, slowest " + F( slowest, 1 ) + " us)" );
+	Check( vfd::Input::Calls().engines.load() == 0 && vfd::Input::Calls().lists.load() == 0,
+		   "and none of them built an audio engine or listed a device" );
+
+	// InitGL opens the log folder (diag::init). v0.2.0 made it with
+	// std::system( "mkdir -p '<path>'" ): a shell forked from the host, and a
+	// quote in the path ended the quoting, so nothing was made and nothing
+	// was ever logged. The path here has a quote, a double quote, a space and
+	// a dollar, three levels that do not exist yet.
+	const char* tmp  = std::getenv( "TMPDIR" );
+	std::string base = std::string( tmp != nullptr && *tmp != '\0' ? tmp : "/tmp" );
+	if( base.back() != '/' )
+		base += "/";
+	base += "ndtest-lifecycle-XXXXXX";
+	std::vector< char > templ( base.begin(), base.end() );
+	templ.push_back( '\0' );
+	if( mkdtemp( templ.data() ) == nullptr )
+	{
+		Check( false, "a scratch folder for the log" );
+		return 1;
+	}
+	const std::string root = templ.data();
+	const std::string dir  = root + "/it's \"quoted\" $HOME/logs/needle";
+	setenv( "NEEDLE_LOG_DIR", dir.c_str(), 1 );
+
+	const auto start = std::chrono::steady_clock::now();
+	diag::init();
+	const double ms = std::chrono::duration< double, std::milli >( std::chrono::steady_clock::now() - start ).count();
+	diag::info( "ndtest --lifecycle" );
+
+	std::string log;
+	{
+		std::ifstream file( diag::logPath() );
+		std::stringstream text;
+		text << file.rdbuf();
+		log = text.str();
+	}
+	Check( log.find( "plugin loaded build=" ) != std::string::npos && log.find( "ndtest --lifecycle" ) != std::string::npos,
+		   "the log folder was made through a quote, a space and a $, and the log written (" +
+			   std::to_string( log.size() ) + " bytes)" );
+	// 0.7-0.9 ms here, most of it the first localtime(); v0.2.0's shell was
+	// 5.5 ms on the same machine. 3 ms leaves room for a busy one.
+	Check( ms < 3.0, "diag::init took " + F( ms, 3 ) + " ms, no shell (v0.2.0's took 5.5 here)" );
+
+	// Tidy up, deepest first.
+	std::remove( diag::logPath().c_str() );
+	for( std::string d = dir; d.size() > root.size(); d = d.substr( 0, d.rfind( '/' ) ) )
+		rmdir( d.c_str() );
+	rmdir( root.c_str() );
+
+	std::printf( "\n  %s\n", failures == 0 ? "PASS" : "FAIL" );
+	return failures == 0 ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
+// --alpha
+//---------------------------------------------------------------------------
+namespace
+{
+void alphaAt( int W, int H )
+{
+	std::printf( "\n-- %dx%d ---------------------------------------------------\n", W, H );
+	Target t;
+	t.Create( W, H );
+
+	// Background 0.5 at Mix 0.8 is alpha 0.4, 102 exactly; the colours are
+	// whole code values with room to spare (see the file header).
+	const int backR = 204, backG = 153, backB = 102;// 0.8 / 0.6 / 0.4
+	const int faceR = 204, faceG = 102, faceB = 51; // quiet()'s face
+	auto half = [ & ]( Instance& i ) {
+		i.set( PT_BACKGROUND, 0.5f );
+		i.set( PT_BACK_R, 0.8f );
+		i.set( PT_BACK_G, 0.6f );
+		i.set( PT_BACK_B, 0.4f );
+		i.set( PT_MIX, 0.8f );
+	};
+	auto near = []( int v, int want ) { return std::abs( v - want ) <= 1; };
+
+	const char* names[] = { "VU", "PPM", "Bargraph", "Magic Eye", "VFD" };
+	for( int type : { 0, 1, 2, 3, 4 } )
+	{
+		Instance i( W, H );
+		i.quiet();
+		i.set( PT_TYPE, static_cast< float >( type ) );
+		i.set( PT_SIZE, 0.5f );
+		half( i );
+		i.inject( -400.0 );
+		const Image img = renderFrames( i, t, 3 );
+		const unsigned char* c = img.at( 0, 0 );
+		Check( img.is( 0, 0, backR, backG, backB ) && near( c[ 3 ], 102 ),
+			   std::string( names[ type ] ) + ": the background is its own colour at alpha 0.4, straight (" +
+				   img.str( 0, 0 ) + ", want (204,153,102,102); premultiplied is (82,61,41,102))" );
+		if( type <= 1 )// the dials: the face probe --pixels uses
+		{
+			const Frame f = i.plugin.BuildFrame( W, H );
+			int         px = 0, py = 0;
+			probePixel( f.unit[ 0 ], -f.unit[ 0 ].halfW * 0.70f, -f.unit[ 0 ].halfH * 0.70f, px, py );
+			Check( img.is( px, py, faceR, faceG, faceB ) && near( img.at( px, py )[ 3 ], 204 ),
+				   std::string( "  and the face is its own colour at Mix 0.8 (" ) + img.str( px, py ) +
+					   ", want (204,102,51,204))" );
+		}
+
+		// The browser demo's canvas composites premultiplied, and asks for it.
+		i.plugin.SetPremultipliedOutput( true );
+		const Image pre = renderFrames( i, t, 1 );
+		Check( pre.is( 0, 0, 82, 61, 41 ) && near( pre.at( 0, 0 )[ 3 ], 102 ),
+			   "  and premultiplied when asked, for the demo's canvas (" + pre.str( 0, 0 ) + ")" );
+	}
+
+	// A soft edge over nothing: the face's top edge, lamp on full, where the
+	// lamp is brightest. Straight colour at part alpha is the face's own lit
+	// colour; premultiplied, or lit only in proportion to the coverage, it is
+	// darker -- and Resolume takes the alpha off it again.
+	{
+		Instance i( W, H );
+		i.quiet();
+		i.set( PT_SIZE, 0.5f );
+		i.set( PT_BACKGROUND, 0.0f );
+		i.set( PT_LAMP, 1.0f );
+		i.inject( -400.0 );
+		const Image img = renderFrames( i, t, 3 );
+		const Frame f   = i.plugin.BuildFrame( W, H );
+		const Unit& U   = f.unit[ 0 ];
+		const int   x   = static_cast< int >( std::floor( U.centre[ 0 ] ) );
+		const int   top = static_cast< int >( std::floor( U.centre[ 1 ] - U.halfH ) );
+		int         edge = -1;
+		for( int y = top - 2; y <= top + 2 && edge < 0; ++y )
+		{
+			const int a = img.at( x, y )[ 3 ];
+			if( a > 25 && a < 230 )
+				edge = y;
+		}
+		Check( edge >= 0, "a part-covered pixel on the face's top edge (column " + std::to_string( x ) + ")" );
+		if( edge >= 0 )
+		{
+			const unsigned char* e  = img.at( x, edge );
+			const unsigned char* in = img.at( x, edge + 1 );
+			const int diff = std::max( { std::abs( e[ 0 ] - in[ 0 ] ), std::abs( e[ 1 ] - in[ 1 ] ), std::abs( e[ 2 ] - in[ 2 ] ) } );
+			Check( in[ 3 ] == 255 && diff <= 4,
+				   "  its colour is the lit face's, straight: " + img.str( x, edge ) + " against " + img.str( x, edge + 2 ) +
+					   " a row in (" + std::to_string( diff ) + " codes apart, allowed 4)" );
+		}
+	}
+
+	// Nothing drawn, nothing there: Mix 0 is alpha 0, and no colour with it.
+	for( int type : { 0, 4 } )
+	{
+		Instance i( W, H );
+		i.set( PT_TYPE, static_cast< float >( type ) );
+		i.set( PT_BACKGROUND, 1.0f );
+		i.set( PT_MIX, 0.0f );
+		i.inject( -18.0 );
+		const Image img     = renderFrames( i, t, 3 );
+		size_t      nonzero = 0;
+		for( unsigned char v : img.px )
+			nonzero += v != 0;
+		Check( nonzero == 0, std::string( names[ type ] ) + ": at Mix 0 every pixel is (0,0,0,0) (" +
+								 std::to_string( nonzero ) + " bytes not)" );
+	}
+	t.Destroy();
+}
+} // namespace
+
+int runAlpha()
+{
+	Host host;
+	if( !host.Open() )
+		return 1;
+	std::printf( "alpha -- straight, as Resolume reads a source\n" );
+	alphaAt( 640, 360 );
+	alphaAt( 1920, 1080 );
+	std::printf( "\n  %s\n", failures == 0 ? "PASS" : "FAIL" );
+	return failures == 0 ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
+// --glstate
+//---------------------------------------------------------------------------
+namespace
+{
+struct GlSnapshot
+{
+	GLint     drawFbo = 0, readFbo = 0, viewport[ 4 ] = {}, program = 0, vao = 0, active = 0, tex0 = 0, tex3 = 0;
+	GLint     unpack = 0, pack = 0, blendSrc = 0, blendDst = 0;
+	GLfloat   clear[ 4 ] = {};
+	GLboolean blend = GL_FALSE, depth = GL_FALSE, scissor = GL_FALSE;
+
+	static GlSnapshot Take()
+	{
+		GlSnapshot s;
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &s.drawFbo );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &s.readFbo );
+		glGetIntegerv( GL_VIEWPORT, s.viewport );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &s.program );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &s.vao );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &s.unpack );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &s.pack );
+		glGetIntegerv( GL_BLEND_SRC_RGB, &s.blendSrc );
+		glGetIntegerv( GL_BLEND_DST_RGB, &s.blendDst );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, s.clear );
+		s.blend   = glIsEnabled( GL_BLEND );
+		s.depth   = glIsEnabled( GL_DEPTH_TEST );
+		s.scissor = glIsEnabled( GL_SCISSOR_TEST );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &s.active );
+		glActiveTexture( GL_TEXTURE0 );
+		glGetIntegerv( GL_TEXTURE_BINDING_2D, &s.tex0 );
+		glActiveTexture( GL_TEXTURE3 );
+		glGetIntegerv( GL_TEXTURE_BINDING_2D, &s.tex3 );
+		glActiveTexture( static_cast< GLenum >( s.active ) );
+		return s;
+	}
+
+	/// Every field that differs, as "name was -> now".
+	std::string Differences( const GlSnapshot& now ) const
+	{
+		std::string out;
+		auto one = [ & ]( const char* name, long was, long is ) {
+			if( was != is )
+				out += std::string( out.empty() ? "" : ", " ) + name + " " + std::to_string( was ) + " -> " + std::to_string( is );
+		};
+		one( "draw FBO", drawFbo, now.drawFbo );
+		one( "read FBO", readFbo, now.readFbo );
+		for( int k = 0; k < 4; ++k )
+			one( "viewport", viewport[ k ], now.viewport[ k ] );
+		one( "program", program, now.program );
+		one( "VAO", vao, now.vao );
+		one( "active unit", active - GL_TEXTURE0, now.active - GL_TEXTURE0 );
+		one( "unit 0 texture", tex0, now.tex0 );
+		one( "unit 3 texture", tex3, now.tex3 );
+		one( "unpack alignment", unpack, now.unpack );
+		one( "pack alignment", pack, now.pack );
+		one( "blend", blend, now.blend );
+		one( "blend src", blendSrc, now.blendSrc );
+		one( "blend dst", blendDst, now.blendDst );
+		one( "depth test", depth, now.depth );
+		one( "scissor test", scissor, now.scissor );
+		for( int k = 0; k < 4; ++k )
+			one( "clear colour (x1000)", std::lround( clear[ k ] * 1000.0f ), std::lround( now.clear[ k ] * 1000.0f ) );
+		return out;
+	}
+};
+
+GLuint HostProgram()
+{
+	auto stage = []( GLenum kind, const char* text ) {
+		const GLuint s = glCreateShader( kind );
+		glShaderSource( s, 1, &text, nullptr );
+		glCompileShader( s );
+		return s;
+	};
+	const GLuint vs = stage( GL_VERTEX_SHADER, "#version 330 core\nvoid main() { gl_Position = vec4( 0.0 ); }\n" );
+	const GLuint fs = stage( GL_FRAGMENT_SHADER, "#version 330 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n" );
+	const GLuint p  = glCreateProgram();
+	glAttachShader( p, vs );
+	glAttachShader( p, fs );
+	glLinkProgram( p );
+	glDeleteShader( vs );
+	glDeleteShader( fs );
+	GLint linked = 0;
+	glGetProgramiv( p, GL_LINK_STATUS, &linked );
+	return linked ? p : 0;
+}
+} // namespace
+
+int runGlState()
+{
+	Host host;
+	if( !host.Open() )
+		return 1;
+	std::printf( "GL state -- the host's, as the plugin found it, after InitGL and after\n"
+				 "every draw, on every Type\n\n" );
+
+	const int W = 320, H = 180;
+	Target    out, other;
+	out.Create( W, H );
+	other.Create( W, H );
+	const GLuint program = HostProgram();
+	GLuint       vao = 0, tex[ 2 ] = { 0, 0 };
+	glGenVertexArrays( 1, &vao );
+	glGenTextures( 2, tex );
+	for( GLuint t : tex )
+	{
+		glBindTexture( GL_TEXTURE_2D, t );
+		glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr );
+	}
+	Check( program != 0, "a host program to have bound" );
+
+	// What a host might reasonably have set, every field away from GL's
+	// default and from what the plugin sets, so a reset to 0 cannot pass.
+	auto hostState = [ & ]() {
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, out.fbo );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, other.fbo );
+		glViewport( 7, 5, W - 14, H - 10 );
+		glUseProgram( program );
+		glBindVertexArray( vao );
+		glActiveTexture( GL_TEXTURE0 );
+		glBindTexture( GL_TEXTURE_2D, tex[ 0 ] );
+		glActiveTexture( GL_TEXTURE3 );
+		glBindTexture( GL_TEXTURE_2D, tex[ 1 ] );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 2 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 8 );
+		glEnable( GL_BLEND );
+		glBlendFunc( GL_ONE, GL_ONE_MINUS_SRC_ALPHA );
+		glEnable( GL_DEPTH_TEST );
+		glClearColor( 0.1f, 0.2f, 0.3f, 0.4f );
+		while( glGetError() != GL_NO_ERROR )
+		{
+		}
+	};
+	auto verdict = [ & ]( const std::string& what, const GlSnapshot& was ) {
+		const GlSnapshot now   = GlSnapshot::Take();
+		const std::string diff = was.Differences( now );
+		const GLenum      err  = glGetError();
+		Check( diff.empty() && err == GL_NO_ERROR,
+			   what + ( diff.empty() ? std::string( ": as found" ) : ": " + diff ) +
+				   ( err == GL_NO_ERROR ? std::string() : " (GL error " + std::to_string( err ) + ")" ) );
+	};
+
+	NeedlePlugin plugin;
+	plugin.ForceSecondsClock();
+	WriteLevel( plugin, -18.0 );
+	FFGLViewportStruct vp = { 0, 0, static_cast< FFUInt32 >( W ), static_cast< FFUInt32 >( H ) };
+	hostState();
+	{
+		const GlSnapshot was = GlSnapshot::Take();
+		Check( plugin.InitGL( &vp ) == FF_SUCCESS, "InitGL" );
+		verdict( "  InitGL (the font upload)", was );
+	}
+
+	ProcessOpenGLStruct gl = {};
+	gl.HostFBO             = static_cast< GLuint >( out.fbo );
+	const char* names[] = { "VU", "PPM", "Bargraph", "Magic Eye", "VFD" };
+	int frame = 0;
+	for( int type = 0; type < 5; ++type )
+	{
+		plugin.SetFloatParameter( PT_TYPE, static_cast< float >( type ) );
+		for( int k = 0; k < 2; ++k )// the VFD compiles its program on its first frame
+		{
+			hostState();
+			const GlSnapshot was = GlSnapshot::Take();
+			plugin.SetTime( static_cast< double >( frame++ ) / 60.0 );
+			const bool drew = plugin.ProcessOpenGL( &gl ) == FF_SUCCESS;
+			verdict( std::string( drew ? "" : "(ProcessOpenGL failed) " ) + names[ type ] + ( k == 0 ? ", first frame" : ", next frame" ),
+					 was );
+		}
+	}
+
+	// And the picture is still the plugin's, with the host's blend left on:
+	// the source writes its layer rather than blending into it.
+	hostState();
+	plugin.SetFloatParameter( PT_TYPE, 0.0f );
+	plugin.SetFloatParameter( PT_BACKGROUND, 1.0f );
+	plugin.SetTime( static_cast< double >( frame++ ) / 60.0 );
+	plugin.ProcessOpenGL( &gl );
+	const Image img = readBack( out );
+	Check( img.at( 0, 0 )[ 3 ] == 255, "with the host's blend enabled the frame is still written, not blended (corner " +
+										   img.str( 0, 0 ) + ")" );
+
+	plugin.DeInitGL();
+	glDeleteTextures( 2, tex );
+	glDeleteVertexArrays( 1, &vao );
+	glDeleteProgram( program );
+	out.Destroy();
+	other.Destroy();
+	std::printf( "\n  %s\n", failures == 0 ? "PASS" : "FAIL" );
+	return failures == 0 ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
 // --out
 //---------------------------------------------------------------------------
 int runOut( const std::string& path, int w, int h, int frames, double level, double burstMs,
@@ -2640,6 +3190,8 @@ struct PipeOptions
 	std::string scriptPath;
 	std::string spectrumPath;
 	std::string pcmPath;///< the VFD's audio: raw f32le mono at kFeedRate
+	int         repeat = 1;///< draws per frame, all at the frame's SetTime, as Resolume's preview and output do
+	double      burstMs = -1.0;///< the VFD programme cut to silence after this; < 0 never
 	std::vector< std::pair< std::string, std::string > > sets;
 };
 
@@ -2744,6 +3296,7 @@ int runPipe( const PipeOptions& o )
 		VfdFeed             vfdFeed;
 		vfdFeed.level = o.level;
 		vfdFeed.fps   = o.fps;
+		vfdFeed.stop  = o.burstMs >= 0.0 ? o.burstMs / 1000.0 : -1.0;
 		if( status == 0 && !o.pcmPath.empty() )
 		{
 			std::ifstream file( o.pcmPath, std::ios::binary );
@@ -2786,18 +3339,26 @@ int runPipe( const PipeOptions& o )
 			}
 
 			vfdFeed.Before( i.plugin );
-			glBindFramebuffer( GL_FRAMEBUFFER, t.fbo );
-			glViewport( 0, 0, t.w, t.h );
-			glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
-			glClear( GL_COLOR_BUFFER_BIT );
-			glBindFramebuffer( GL_FRAMEBUFFER, 0 );
-			i.plugin.SetTime( static_cast< double >( f ) / o.fps );
-			if( i.plugin.ProcessOpenGL( &gl ) != FF_SUCCESS )
+			// --repeat N: the instant drawn N times with the same SetTime,
+			// the frame's audio delivered once, the last draw kept. A plugin
+			// that advances per draw rather than per host second moves N
+			// times as fast; this one must not move at all.
+			for( int r = 0; status == 0 && r < std::max( 1, o.repeat ); ++r )
 			{
-				std::fprintf( stderr, "ndtest: ProcessOpenGL failed on frame %d\n", f );
-				status = 1;
-				break;
+				glBindFramebuffer( GL_FRAMEBUFFER, t.fbo );
+				glViewport( 0, 0, t.w, t.h );
+				glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+				glClear( GL_COLOR_BUFFER_BIT );
+				glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+				i.plugin.SetTime( static_cast< double >( f ) / o.fps );
+				if( i.plugin.ProcessOpenGL( &gl ) != FF_SUCCESS )
+				{
+					std::fprintf( stderr, "ndtest: ProcessOpenGL failed on frame %d\n", f );
+					status = 1;
+				}
 			}
+			if( status != 0 )
+				break;
 
 			glBindFramebuffer( GL_FRAMEBUFFER, t.fbo );
 			glReadPixels( 0, 0, t.w, t.h, GL_RGBA, GL_UNSIGNED_BYTE, raw.data() );
@@ -2909,6 +3470,14 @@ int main( int argc, char** argv )
 			return runPixels();
 		if( arg == "--bench" )
 			return runBench();
+		if( arg == "--hostclock" )
+			return runHostClock();
+		if( arg == "--lifecycle" )
+			return runLifecycle();
+		if( arg == "--alpha" )
+			return runAlpha();
+		if( arg == "--glstate" )
+			return runGlState();
 		if( arg == "--out" && a + 1 < argc )
 			out = argv[ ++a ];
 		else if( arg == "--size" && a + 1 < argc )
@@ -2932,6 +3501,8 @@ int main( int argc, char** argv )
 			po.spectrumPath = argv[ ++a ];
 		else if( arg == "--pcm" && a + 1 < argc )
 			po.pcmPath = argv[ ++a ];
+		else if( arg == "--repeat" && a + 1 < argc )
+			po.repeat = std::max( 1, std::atoi( argv[ ++a ] ) );
 		else if( arg == "--level" && a + 1 < argc )
 			level = std::atof( argv[ ++a ] );
 		else if( arg == "--burst" && a + 1 < argc )
@@ -2954,8 +3525,9 @@ int main( int argc, char** argv )
 		po.width  = w;
 		po.height = h;
 		po.frames = framesGiven ? frames : 0;
-		po.level  = level;
-		po.sets   = sets;
+		po.level   = level;
+		po.burstMs = burstMs;
+		po.sets    = sets;
 		return runPipe( po );
 	}
 	if( !out.empty() )
@@ -2965,6 +3537,7 @@ int main( int argc, char** argv )
 		"usage: ndtest --ballistics | --ppm | --steps | --eye | --prime | --rate\n"
 		"              --friction | --pair | --defaults | --free | --visible | --names\n"
 		"              --list | --font | --pixels | --bench\n"
+		"       ndtest --hostclock | --lifecycle | --alpha | --glstate   what a host does\n"
 		"       ndtest --iec | --skirt | --octaves | --hold | --multiplex | --clock\n"
 		"              --filament | --phosphor | --geometry | --resize | --devices\n"
 		"              --coreaudio | --negative         the VFD (Type = VFD)\n"
@@ -2972,6 +3545,7 @@ int main( int argc, char** argv )
 		"              [--burst MS] [--set Name=value ...]\n"
 		"       ndtest --pipe [--size WxH | --width W --height H] [--fps N] [--frames N]\n"
 		"              [--script cues.txt] [--spectrum bins.txt] [--level dBFS]\n"
-		"              [--pcm audio.f32] [--set Name=value ...]   raw RGBA frames on stdout\n" );
+		"              [--pcm audio.f32] [--repeat N] [--set Name=value ...]\n"
+		"                                                raw RGBA frames on stdout\n" );
 	return 2;
 }

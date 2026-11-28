@@ -30,6 +30,7 @@ uniform float uLamp;
 uniform float uGlass;
 uniform float uWear;
 uniform float uMix;
+uniform int   uPremultiplied;// 0: straight alpha, what an FFGL host reads
 
 // Per instrument. Packed four to a vec4 because a uniform slot is cheaper than
 // a struct array and every one of these is written in exactly one place.
@@ -389,47 +390,57 @@ void main()
 		else
 			c = drawDial( c, p, u );
 
+		// The share of this pixel's colour that is the face. The lamp, the
+		// dirt and the glass belong to the face alone, and c is straight
+		// colour: over a see-through background an edge pixel is ALL face at
+		// part alpha, so it takes the whole lamp, not `inside` of it.
+		// Weighting by `inside` instead left a dark rim on every edge.
+		float inside = cov( sdRoundBox( p, uUnitB[ u ].xy, uUnitA[ u ].w ) );
+		float share  = min( 1.0, inside / max( c.a, 1e-6 ) );
+
 		// The lamp behind the face: warm, brightest above the middle, and it
 		// lifts the black of the needle as a real bulb behind a dial does.
 		if( uLamp > 0.0 )
 		{
-			float inside = cov( sdRoundBox( p, uUnitB[ u ].xy, uUnitA[ u ].w ) );
 			float g = exp( -dot( ( p - vec2( 0.0, -uUnitB[ u ].y * 0.55 ) ),
 								 ( p - vec2( 0.0, -uUnitB[ u ].y * 0.55 ) ) ) /
 						   ( uUnitB[ u ].y * uUnitB[ u ].y * 1.1 ) );
-			c.rgb += vec3( 1.0, 0.86, 0.62 ) * ( uLamp * 0.45 * g * inside );
+			c.rgb += vec3( 1.0, 0.86, 0.62 ) * ( uLamp * 0.45 * g * share );
 		}
 
 		// Wear: a dirty face and a tired lamp. Value noise off the integer
 		// hash, so it is the same dirt on every machine.
 		if( uWear > 0.0 )
 		{
-			float inside = cov( sdRoundBox( p, uUnitB[ u ].xy, uUnitA[ u ].w ) );
 			float blotch = valueNoise( p / max( 4.0, uUnitB[ u ].y * 0.18 ) );
 			float speck  = valueNoise( p * 0.7 + vec2( 91.0, 17.0 ) );
 			float dirt   = mix( 0.82, 1.0, blotch ) * ( speck > 0.985 ? 0.45 : 1.0 );
-			c.rgb        = mix( c.rgb, c.rgb * dirt, uWear * inside );
+			c.rgb        = mix( c.rgb, c.rgb * dirt, uWear * share );
 		}
 
 		// Glass: one specular streak across the top left, the way a curved
 		// cover reflects a room. Additive, because a reflection adds light.
 		if( uGlass > 0.0 )
 		{
-			float inside = cov( sdRoundBox( p, uUnitB[ u ].xy, uUnitA[ u ].w ) );
 			vec2  q      = vec2( p.x * 0.55 + p.y * 0.83, -p.x * 0.83 + p.y * 0.55 );
 			float streak = exp( -pow( ( q.y + uUnitB[ u ].y * 0.62 ) /
 									  max( 2.0, uUnitB[ u ].y * 0.11 ), 2.0 ) );
-			c.rgb += vec3( 1.0 ) * ( uGlass * 0.22 * streak * inside );
+			c.rgb += vec3( 1.0 ) * ( uGlass * 0.22 * streak * share );
 		}
 	}
 
 	c.a = clamp( c.a * uMix, 0.0, 1.0 );
 	c.rgb = clamp( c.rgb, 0.0, 1.0 );
 
-	// Premultiplied: Resolume composites premultiplied alpha, and straight
-	// alpha makes every edge darker than it should be against anything but
-	// black.
-	fragColour = vec4( c.rgb * c.a, c.a );
+	// Straight alpha: Resolume reads an FFGL source's output as straight
+	// (measured across the fleet: a source's 0.5 written premultiplied arrived
+	// as 64), so premultiplying here applied the alpha twice -- every soft
+	// edge dark, and Mix 0.5 a quarter of the light. No colour where nothing
+	// is drawn. uPremultiplied is for a compositor that wants it: the browser
+	// demo's canvas.
+	if( c.a <= 0.0 )
+		c = vec4( 0.0 );
+	fragColour = uPremultiplied != 0 ? vec4( c.rgb * c.a, c.a ) : c;
 }
 )";
 

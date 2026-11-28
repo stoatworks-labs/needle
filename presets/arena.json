@@ -1,0 +1,153 @@
+{
+  "SW Needle": {
+    "kind": "source",
+    "uid": "ND01",
+    "keep": [
+      "Reference Level",
+      "Sensitivity",
+      "Bin Law",
+      "Size",
+      "Position X",
+      "Position Y",
+      "Rotation",
+      "Mix",
+      "Audio"
+    ],
+    "presets": [
+      {
+        "name": "Studio VU",
+        "params": {
+          "Type": "VU",
+          "Count": "Mono",
+          "Standard": true,
+          "Face Red": 0.93,
+          "Face Green": 0.9,
+          "Face Blue": 0.79,
+          "Needle Red": 0.1,
+          "Needle Green": 0.09,
+          "Needle Blue": 0.08,
+          "Scale Style": "Full",
+          "Lamp": 0.6,
+          "Glass": 0.35,
+          "Wear": 0.1,
+          "Background": 0.0,
+          "Back Red": 0.04,
+          "Back Green": 0.04,
+          "Back Blue": 0.05
+        }
+      },
+      {
+        "name": "Broadcast PPM",
+        "params": {
+          "Type": "PPM",
+          "Count": "Mono",
+          "Standard": true,
+          "Face Red": 0.07,
+          "Face Green": 0.07,
+          "Face Blue": 0.08,
+          "Needle Red": 0.97,
+          "Needle Green": 0.97,
+          "Needle Blue": 0.94,
+          "Scale Style": "Full",
+          "Lamp": 0.0,
+          "Glass": 0.3,
+          "Wear": 0.0,
+          "Background": 0.0,
+          "Back Red": 0.03999999910593033,
+          "Back Green": 0.03999999910593033,
+          "Back Blue": 0.05000000074505806
+        }
+      },
+      {
+        "name": "LED Bargraph",
+        "params": {
+          "Type": "Bargraph",
+          "Count": "Stereo Pair",
+          "Standard": true,
+          "Face Red": 0.1,
+          "Face Green": 0.1,
+          "Face Blue": 0.11,
+          "Needle Red": 0.10000000149011612,
+          "Needle Green": 0.09000000357627869,
+          "Needle Blue": 0.07999999821186066,
+          "Scale Style": "Full",
+          "Lamp": 0.0,
+          "Glass": 0.2,
+          "Wear": 0.0,
+          "Background": 0.0,
+          "Back Red": 0.03999999910593033,
+          "Back Green": 0.03999999910593033,
+          "Back Blue": 0.05000000074505806
+        }
+      },
+      {
+        "name": "Magic Eye",
+        "params": {
+          "Type": "Magic Eye",
+          "Count": "Mono",
+          "Standard": true,
+          "Face Red": 0.9300000071525574,
+          "Face Green": 0.8999999761581421,
+          "Face Blue": 0.7900000214576721,
+          "Needle Red": 0.10000000149011612,
+          "Needle Green": 0.09000000357627869,
+          "Needle Blue": 0.07999999821186066,
+          "Scale Style": "Full",
+          "Lamp": 0.3,
+          "Glass": 0.4,
+          "Wear": 0.0,
+          "Background": 1.0,
+          "Back Red": 0.02,
+          "Back Green": 0.02,
+          "Back Blue": 0.02
+        }
+      },
+      {
+        "name": "VFD Display",
+        "params": {
+          "Type": "VFD",
+          "Background": 1.0,
+          "Back Red": 0.0,
+          "Back Green": 0.0,
+          "Back Blue": 0.0
+        },
+        "leave": [
+          "Count",
+          "Standard",
+          "Face Red",
+          "Face Green",
+          "Face Blue",
+          "Needle Red",
+          "Needle Green",
+          "Needle Blue",
+          "Scale Style",
+          "Lamp",
+          "Glass",
+          "Wear"
+        ]
+      },
+      {
+        "name": "Worn VU",
+        "params": {
+          "Type": "VU",
+          "Count": "Mono",
+          "Standard": true,
+          "Face Red": 0.86,
+          "Face Green": 0.78,
+          "Face Blue": 0.58,
+          "Needle Red": 0.12,
+          "Needle Green": 0.08,
+          "Needle Blue": 0.05,
+          "Scale Style": "Full",
+          "Lamp": 0.55,
+          "Glass": 0.5,
+          "Wear": 0.6,
+          "Background": 0.0,
+          "Back Red": 0.03999999910593033,
+          "Back Green": 0.03999999910593033,
+          "Back Blue": 0.05000000074505806
+        }
+      }
+    ]
+  }
+}

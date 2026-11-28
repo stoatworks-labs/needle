@@ -6,12 +6,21 @@ namespace needle
 {
 namespace
 {
+Clock::WallSource g_wallForTest = nullptr;
+
 double WallSeconds()
 {
+	if( g_wallForTest != nullptr )
+		return g_wallForTest();
 	using namespace std::chrono;
 	return duration_cast< duration< double > >( steady_clock::now().time_since_epoch() ).count();
 }
 } // namespace
+
+void Clock::SetWallForTest( WallSource source )
+{
+	g_wallForTest = source;
+}
 
 const char* Clock::Unit() const
 {
@@ -54,7 +63,26 @@ void Clock::Tick( double hostTime, bool hostTimeSeen )
 		mLastRaw = raw;
 	mLastWall = wallNow;
 
-	mSeconds = ( raw >= 0.0 && mScale != 0.0 ) ? raw * mScale : ( wallNow - mWallStart );
+	const double wallSeconds = wallNow - mWallStart;
+	if( raw >= 0.0 && mScale != 0.0 )
+	{
+		// The first reading on the host's clock. If the real clock has been
+		// standing in for it, carry on from where that had got to: the host's
+		// reading itself is a day's worth of milliseconds on Resolume, and the
+		// step from one clock to the other would reach the engine as a single
+		// interval. See Clock.h, "The switch is not a jump".
+		if( !mOnHost )
+		{
+			mOffset = mWallUsed ? wallSeconds - raw * mScale : 0.0;
+			mOnHost = true;
+		}
+		mSeconds = raw * mScale + mOffset;
+	}
+	else
+	{
+		mSeconds  = wallSeconds;
+		mWallUsed = true;
+	}
 }
 
 } // namespace needle
