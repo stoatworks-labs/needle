@@ -36,7 +36,7 @@ than captured from Resolume.*
 > real audio it had in a host was on a user's Resolume rig running v0.1.1 (needle#1). Resolume hands a
 > plugin a 64-bin spectrum, and nobody has measured whether those bins are magnitudes or powers, or
 > what level a full-scale tone produces, so the calibration is nominal, and **Bin Law** is there
-> so you can flip the one assumption that would otherwise be buried. WINDOWS_PENDING
+> so you can flip the one assumption that would otherwise be buried. In Resolume Arena 7.27.1 on software rendering, v0.2.1 passes the fleet's Arena gate: it loads, draws and stays up, 21 controls change the picture (3 once the control they depend on is set: the back colour needs Background above 0), and all 6 presets are listed and recall exactly. Its five audio controls need a sound input the virtual machine doesn't have.
 > Before that, on Windows, the v0.2.0 release
 > loaded, registered as a source and drew its meters in Resolume Arena 7.27.1, with every control
 > Arena lists matching what the plugin declares. That was on software rendering, on a machine

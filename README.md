@@ -464,7 +464,7 @@ What isn't verified yet:
   the 6U5's 100-degree shadow angle. `AGENTS.md` separates those from the
   figures that were supplied, and each names the single constant to change if it
   turns out to be wrong. Only the first can affect a ballistic claim.
-- **Windows in Resolume Arena:** WINDOWS_PENDING Before that, the v0.2.0 release zip's own DLL went through
+- **Windows in Resolume Arena:** In Resolume Arena 7.27.1 on software rendering, v0.2.1 passes the fleet's Arena gate: it loads, draws and stays up, 21 controls change the picture (3 once the control they depend on is set: the back colour needs Background above 0), and all 6 presets are listed and recall exactly. Its five audio controls need a sound input the virtual machine doesn't have. Before that, the v0.2.0 release zip's own DLL went through
   the fleet's Arena gate on 2026-11-19 (Resolume Arena 7.27.1 on win-lab, Mesa
   llvmpipe, no GPU) and passed 9 of 9, with one SKIP it owned up to. It loads from
   Extra Effects, registers as `SW Needle` / `ND01` / **source**, is listed among
