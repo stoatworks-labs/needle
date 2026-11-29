@@ -23,15 +23,15 @@ output's own raster. It's an FFGL **source** plugin.
 
 ## Download
 
-**[v0.2.0](https://github.com/stoatworks-labs/needle/releases/tag/v0.2.0)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.2.1](https://github.com/stoatworks-labs/needle/releases/tag/v0.2.1)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`needle-0.2.0-macos-universal.dmg`](https://github.com/stoatworks-labs/needle/releases/download/v0.2.0/needle-0.2.0-macos-universal.dmg) | 609 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`needle-macos-universal.zip`](https://github.com/stoatworks-labs/needle/releases/latest/download/needle-macos-universal.zip) | 537 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`needle-0.2.1-macos-universal.dmg`](https://github.com/stoatworks-labs/needle/releases/download/v0.2.1/needle-0.2.1-macos-universal.dmg) | 655 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`needle-macos-universal.zip`](https://github.com/stoatworks-labs/needle/releases/latest/download/needle-macos-universal.zip) | 577 KB |
 
 </details>
 
@@ -40,8 +40,8 @@ output's own raster. It's an FFGL **source** plugin.
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`needle-0.2.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/needle/releases/download/v0.2.0/needle-0.2.0-windows-x86_64-setup.exe) | 364 KB |
-| x64 · .zip archive | [`needle-windows-x86_64.zip`](https://github.com/stoatworks-labs/needle/releases/latest/download/needle-windows-x86_64.zip) | 249 KB |
+| x64 · .exe installer | [`needle-0.2.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/needle/releases/download/v0.2.1/needle-0.2.1-windows-x86_64-setup.exe) | 386 KB |
+| x64 · .zip archive | [`needle-windows-x86_64.zip`](https://github.com/stoatworks-labs/needle/releases/latest/download/needle-windows-x86_64.zip) | 274 KB |
 
 </details>
 
