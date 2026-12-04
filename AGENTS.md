@@ -267,8 +267,36 @@ samples) and hands the engine a per-channel amplitude from
   read (`meterHostDown`). A Silent device is delivering zeros: the meters
   rest on those.
 - **Stereo Pair is the device's first two channels**; one channel is both.
-- **Never run with a real device, in a host or out of one.** Everything above
-  is `--input` on earshot's `feed()` and the scripted backend.
+- **Everything above is `--input` on earshot's `feed()` and the scripted
+  backend.**
+- **One session in a host, 2026-12-04**: Arena 7.29.0 on this Mac (M4 Max), a
+  local universal build of c2134ce (v0.3.0's source, not the release zip's
+  binary), driven over REST, the picture read by eye from the Composition
+  Monitor. The device was Pro Tools Audio Bridge 2-A, a virtual loopback (a
+  -18 dBFS sine played into it with sox recorded back at -18.00 peak), so
+  CoreAudio and a real callback, but no converter and no microphone.
+  - Rescan Inputs on a VU: the log said 13 device(s), and Arena's REST options
+    for Audio Input went from None, System default and 14 `(none)` to the 13
+    names. So Arena takes `FF_EVENT_FLAG_ELEMENTS`, at least as REST shows it.
+  - Choosing the bridge logged one "not delivering" line and, the same second,
+    "the meters read the audio input". Bin Law left Arena's list and came back
+    on None.
+  - VU, 1 kHz: -18 dBFS on 0, -21 dBFS on -3. Uniform white noise at -18.9
+    dBFS peak (RMS -23.68) on -3, which is the rectifier's answer (mean |x| =
+    peak/2, x pi/2).
+  - Stereo Pair, tone on the left only: left on 0, right at rest, and the
+    same split on the PPM (left on 4), the bargraph (9 of 10 lit, as ndtest
+    draws -18) and the eye.
+  - VFD on the same device: one band with its skirts at 1 kHz, lamp green.
+    One open for the whole session; no second "audio input:" line across five
+    Type changes.
+  - None: the pointer went to rest (nothing on the layer). Arena stayed up,
+    one process, no WARN or ERROR in the log.
+  - No microphone prompt appeared; Arena presumably had the permission
+    already, so the prompt is still unseen.
+  - Not covered: an audio interface or a microphone, the dropdown on the
+    panel (the Input group would not unfold under background control), a
+    device going away mid-session, the PPM's click over-read, Windows.
 
 ## Frame one, and the priming trap
 
@@ -745,8 +773,9 @@ The design, every source and the reasoning behind each number is
 this section is what was built, what it measures, and what bit.
 
 **Released in v0.2.0, 2026-11-19.** Built on branch `claude/vfd`, 2026-11-16.
-In Resolume only with no device chosen (Arena 7.29.0 on this Mac, dark and
-amber as designed); never in a host with a real device.
+In Resolume with no device chosen (Arena 7.29.0 on this Mac, dark and
+amber as designed), and once on a loopback device (2026-12-04, v0.3.0, "The
+meters' input" above): a 1 kHz tone lit one band and the lamp went green.
 
 ### What it is
 
@@ -1037,9 +1066,11 @@ scan or the shutter model changes.
   the useful one. Moving the law's footing would remap every saved
   composition, and it cannot be right for tone and programme both. The device
   path is the answer given; changing the host path's default is Allan's call.
-- **The meters on a real device.** Never run: the microphone prompt inside
-  Resolume, a real device's block sizes against `Levels`, whether Resolume
-  repaints the menu after Rescan Inputs on a meter, and whether the Input
+- **The meters on hardware.** One Arena session on a virtual loopback
+  (2026-12-04, above). Still never run: an audio interface or a microphone,
+  the microphone prompt inside Resolume, a hardware device's block sizes
+  against `Levels`, whether Resolume repaints the menu on the panel after
+  Rescan Inputs on a meter (its REST listing does change), and whether the Input
   group's place at the bottom of the panel is findable. Also whether a meter
   whose device is down should say so on its face; today only the log does.
 - **The Arena presets were harvested from a v0.2.1 VU**, which did not show
@@ -1066,9 +1097,9 @@ scan or the shutter model changes.
     says ids may move. Moving them now would break v0.2.0 compositions.
   - Shutter > 0 flashes (above). Keep the range, or clamp it away from the
     beats?
-  - Whether Resolume honours `FF_EVENT_FLAG_ELEMENTS` (Rescan refreshing the
-    menu), and what the macOS microphone prompt looks like inside Resolume.
-    Both need a real device in Arena;
+  - Whether Resolume's panel repaints the menu after Rescan (its REST
+    listing does, 2026-12-04), and what the macOS microphone prompt looks
+    like inside Resolume. Both need a person at Arena;
   - `ToOption`'s normalised path (a host sending 0..1 for an option) maps Type
     differently with five elements than four. Resolume sends element values,
     which are unchanged; a host that sends normalised values would see Type

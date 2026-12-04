@@ -93,7 +93,7 @@ mappings or a tolerance in the harness.
   the VU and eye (a VU is a rectifier; noise reads −1.05 dB, do not make it RMS), sample peak for
   the PPM and bargraph, over the samples that arrived since the last frame, each once. A chosen
   device that is down rests the meters; it never falls back to the host's FFT. The engine is
-  untouched (one amplitude per channel per frame). Never run with a real device. `--input`.
+  untouched (one amplitude per channel per frame). `--input`; one Arena session on a loopback device (AGENTS.md).
 - **Resolume's bins are measured** (earshot's AGENTS.md): magnitudes, 375 Hz each, a sine of
   amplitude A reads ~A/4 in one bin, each bin a sum of magnitudes. So on None a tone reads 29.7 dB
   low and noise ~6.4 dB over a tone; the old "immune by Parseval" claim was wrong (Audio.h).
@@ -212,14 +212,16 @@ mappings or a tolerance in the harness.
 - The universal build has never run on an Intel Mac. Cost figures are
   Apple Silicon only.
 - No OpenFX port. The presets can't set the controls a VU at its defaults hides (above).
-- **The meters' audio input (v0.3.0) has never met a real device or a host.**
-  Harness only (`--input`, `--devices` (h)). The user guide PDF and the website guide are not
+- **The meters' audio input (v0.3.0) has been in a host once**: Arena 7.29.0 on this Mac,
+  2026-12-04, a virtual loopback device (Pro Tools Audio Bridge), read by eye. A tone at
+  Reference Level sat on 0 VU and PPM 4, L and R apart, Rescan listed 13 devices. Never an
+  audio interface or a microphone; no mic prompt appeared. The user guide PDF and the website guide are not
   rebuilt for it, the Arena presets' schema predates Audio Input being shown on a VU, and the
   Windows gate has not seen it.
-- **The VFD has never been in a host with a real device.** In Arena (no device chosen) it was
-  dark with the amber lamp, as designed. Everything else is the harness on a scripted backend,
-  plus oxbow with `NEEDLE_NO_DEVICES=1`. The mic prompt hasn't been seen, Rescan's menu refresh
-  in Resolume is unknown. On Windows it has run only with no sound device (win-lab, 2026-11-19).
+- **The VFD has been in a host with a device once**, the same loopback session: one band at
+  1 kHz, lamp green. With no device chosen it is dark with the amber lamp, as designed.
+  Everything else is the harness on a scripted backend, plus oxbow with `NEEDLE_NO_DEVICES=1`.
+  The mic prompt hasn't been seen; Rescan refreshes Arena's REST listing, the panel is unseen. On Windows it has run only with no sound device (win-lab, 2026-11-19).
 - **Shutter > 0 flashes** (up to 30 a second in part of the frame, at 60 fps): the README, the
   guide and the demo carry a warning; the default (0) is 2 a second or under. AGENTS.md,
   "Flashing".

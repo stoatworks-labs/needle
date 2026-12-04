@@ -258,7 +258,10 @@ and reads higher than IEC 60268-10's burst table says. It reads a device, not
 the layer, so Resolume's own playback reaches it only through a loopback or a
 cable. A device that is chosen and not delivering leaves the meter at rest; it
 never falls back to the spectrum by itself. **It has passed the offline checks
-(`ndtest --input`) and has not yet been run with a real device or in Resolume.**
+(`ndtest --input`) and one session in Resolume Arena 7.29 on macOS, on a virtual loopback
+device (2026-12-04): a tone at Reference Level sat on 0 on the VU and on 4 on the PPM, and
+left and right read apart. It has not been run on an audio interface or a microphone, or on
+Windows.**
 
 On a meter, nothing is listed or opened until you choose a device or press
 Rescan Inputs.
@@ -266,8 +269,9 @@ Rescan Inputs.
 ## Status
 
 **v0.3.0, released on 2026-12-04, lets the four meters read an audio input directly (Audio
-Input), so a level is a level; that path has passed the offline checks and has not yet been run
-with a real device or inside Resolume. v0.2.1 added the presets above and fixed what Resolume
+Input), so a level is a level; that path has passed the offline checks and one session in Arena
+7.29 on macOS on a loopback device, and has not been run on an audio interface, a microphone or
+Windows. v0.2.1 added the presets above and fixed what Resolume
 does that the harness didn't: its clock, how it reads alpha, and the GL state it expects back.
 v0.2.0, released on 2026-11-19,
 added the VFD (v0.1.2 on 2026-10-11, v0.1.0 and v0.1.1 on 2026-09-23). Still early days.**
@@ -458,10 +462,12 @@ v0.2.0 the macOS job also runs the VFD's no-GL checks (`--iec`, `--hold`,
 
 What isn't verified for the VFD:
 
-- It has been in Resolume only with no device chosen. It has never run in a host
-  with a real audio device.
-- So the macOS microphone prompt hasn't been seen.
-- Whether Resolume refreshes the device menu after **Rescan Inputs** is unknown.
+- In Resolume with a device it has run once: Arena 7.29 on macOS, a virtual loopback
+  device, a 1 kHz tone (2026-12-04). One band lit with its skirts and the lamp went green.
+  Never on an audio interface or a microphone.
+- The macOS microphone prompt hasn't been seen (none appeared in that session).
+- After **Rescan Inputs**, Arena's REST listing of the menu held the 13 devices. The menu
+  on the panel itself hasn't been looked at.
 - On Windows, earshot has run only on a machine with no sound device, where it
   listed none.
 
@@ -520,8 +526,8 @@ What isn't verified yet:
   The universal build has never run on an Intel Mac.
 - **The host's audio buffer has no fixed calibration** (see above; its bins were
   measured on Arena 7.29 and are magnitudes, so `Bin Law` stays on Magnitude in
-  Resolume). The meters' audio input (v0.3.0) is the calibrated path, and
-  it hasn't been run with a real device or inside Resolume yet.
+  Resolume). The meters' audio input (v0.3.0) is the calibrated path; in
+  Resolume it has been run once, on a loopback device on macOS (above).
 - **Text is pixel-exact only at Rotation 0.** Rotate the instrument and the
   labels are resampled.
 - **The presets can't set what a VU at its defaults hides** (see Presets, above).

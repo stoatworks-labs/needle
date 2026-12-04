@@ -39,7 +39,7 @@ than captured from Resolume.*
 > of the same level, so on Resolume's spectrum the calibration is nominal and depends on the
 > programme. **From v0.3.0 the four meters can read an audio input
 > directly instead** (**Audio Input**), which is a real level; that path has passed the offline
-> checks only and has not yet been run with a real device or inside Resolume. In Resolume Arena 7.27.1 on software rendering, v0.2.1 passes the fleet's Arena gate: it loads, draws and stays up, 21 controls change the picture (3 once the control they depend on is set: the back colour needs Background above 0), and all 6 presets are listed and recall exactly. Its five audio controls need a sound input the virtual machine doesn't have.
+> checks and one session in Resolume Arena 7.29 on macOS on a loopback device (2026-12-04); it has not been run on an audio interface, a microphone or Windows. In Resolume Arena 7.27.1 on software rendering, v0.2.1 passes the fleet's Arena gate: it loads, draws and stays up, 21 controls change the picture (3 once the control they depend on is set: the back colour needs Background above 0), and all 6 presets are listed and recall exactly. Its five audio controls need a sound input the virtual machine doesn't have.
 > Before that, on Windows, the v0.2.0 release
 > loaded, registered as a source and drew its meters in Resolume Arena 7.27.1, with every control
 > Arena lists matching what the plugin declares. That was on software rendering, on a machine
@@ -195,7 +195,8 @@ macOS should ask whether Resolume may use the microphone.
 
 This reads a device, not the layer: what a clip plays inside Resolume reaches the meter only if
 you route it to an input (a loopback device, or a cable). **It has passed Needle's offline checks
-and has not yet been run with a real device or inside Resolume.**
+and one session in Resolume Arena 7.29 on macOS, on a loopback device. It has not been run on an
+audio interface or a microphone, or on Windows.**
 
 ---
 
@@ -516,9 +517,12 @@ Nothing has been timed on Windows or inside Resolume.
   peak; and because the level is taken once a frame, an isolated click a few milliseconds long is
   shown to the PPM for a whole frame and reads higher than the standard's burst table says (up to
   the click's own peak). Steady programme, and anything longer than a frame, is unaffected.
-- **The audio input has not been run with a real device, or inside Resolume.** Offline it reads a
-  tone at its level on all four meters, noise as a rectifier reads it, and left and right apart.
-  The microphone prompt, a real device's behaviour and Resolume's handling of the menu are untried.
+- **The audio input has been in Resolume once, on a loopback device.** In Arena 7.29 on macOS
+  (2026-12-04), fed generated signals through a virtual loopback device, a 1 kHz tone at Reference
+  Level sat on 0 on the VU and on 4 on the PPM, a tone 3 dB under sat on -3, noise read where a
+  rectifier puts it, and a tone on the left alone moved only the left meter. The readings were
+  taken by eye from Arena's monitor. An audio interface, a microphone, the microphone prompt,
+  Windows, and the look of the menu on the panel after Rescan Inputs are untried.
 - **A stereo pair on Resolume's spectrum is two instruments on one spectrum.** Both read the
   programme. On an audio input they are left and right.
 - **Three quoted figures come from background knowledge and were not checked against a
@@ -530,9 +534,11 @@ Nothing has been timed on Windows or inside Resolume.
 - **Hiding controls works in Arena** (seen over REST on a Mac: 31 parameters listed on a VU, 26
   on the VFD). Arena keeps the parameter layout a clip had when the plugin was first put in it (seen with
   vectrix), so if the panel looks unchanged after updating, drop needle into a fresh clip.
-- **The VFD has never been fed a real device in a host.** The macOS microphone prompt hasn't been
-  seen, and whether Resolume refreshes the **Audio Input** menu after **Rescan Inputs** is
-  unknown; if a new device doesn't appear, put needle in a fresh clip. On Windows the VFD has run
+- **The VFD has been fed a device in Resolume once**: a 1 kHz tone through a loopback device in
+  Arena 7.29 on macOS (2026-12-04), which lit one band and turned the lamp green. Never an audio
+  interface or a microphone. The macOS microphone prompt hasn't been seen, and the **Audio Input**
+  menu on the panel hasn't been looked at after **Rescan Inputs** (Arena's own listing of it did
+  hold the new devices); if a new device doesn't appear, put needle in a fresh clip. On Windows the VFD has run
   in Arena 7.27.1 only on a machine with no sound device. It drew its dark glass and amber lamp,
   listed no devices, and kept Arena up through every control, but it has never shown a spectrum
   there.
