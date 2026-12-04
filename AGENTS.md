@@ -189,59 +189,86 @@ it makes each choice.
 
 ## Which audio input is read, and what is assumed about it
 
-**The host's `FF_USAGE_FFT` buffer parameter, 64 bins, once per rendered
-frame.** That is the entire audio surface FFGL 2.1 offers. There is no RMS
-parameter, no peak parameter and no sample stream.
+Two inputs, chosen by **Audio Input** (v0.3.0).
 
-`source/Audio.h` carries the long version. The short version:
+### None (the default): the host's `FF_USAGE_FFT` buffer
 
-- **The level is the RMS over ALL 64 bins**, `sqrt( Σ b² / 64 )`. The spec warns
-  that the fleet assumes those bins are linear 0→Nyquist and nobody has measured
-  it. That assumption is not made here and does not need to be: by Parseval, a
-  sum over every bin is the signal's power however the bins are laid out in
-  frequency. Reorder them, warp them, space them logarithmically — the answer is
-  the same. Only something that weighted bins against one another would care,
-  and there is nothing like that in this plugin. Dividing by 64 changes none of
-  that; it only decides where 1.0 is.
+64 bins, the entire audio surface FFGL 2.1 offers: no RMS parameter, no peak
+parameter, no sample stream. `source/Audio.h` carries the long version.
+
+- **The level is the RMS over ALL 64 bins**, `sqrt( Σ b² / 64 )`, the FFGL
+  SDK's own `ffglqs::Audio` volume. `--defaults` holds the law to it.
 - **Why the mean and not the sum (needle#1).** v0.1.0–v0.1.1 took the root of the
-  SUM, on the assumption that a full-scale sine sums to 1.0 across the
-  spectrum. That is 20·log10(√64) = **18.06 dB** above the RMS, and the first
-  real rig pinned the needle at the default −18 dBFS until Reference Level was at
-  its 0 dBFS stop — the default plus the same 18 dB. The FFGL SDK's own
-  `ffglqs::Audio::Update` (external/ffgl/source/lib/ffglquickstart/FFGLAudio.cpp)
-  takes `sqrt( Σ b² / n )` and calls it the volume "between 0.0 and 1.0", so the
-  plugin now stands on that footing and the −18 dBFS default puts an SDK volume
-  of −18 dB on 0 VU. `--defaults` holds the law to `ffglqs::Audio` itself.
-  **The ranges were not widened**, because they did not need to be and changing
-  one remaps every saved composition: Reference −40..0 and Sensitivity ±12 still
-  put 0 VU anywhere from an SDK volume of −52 dB to +12 dB, which covers the
-  SDK's footing (programme around −18) and a Parseval-normalised one (a
-  −18 dBFS tone in one bin reads −36 now) with room either side.
-- **Whether a bin is a magnitude or a power is genuinely unknown**, and the
-  fleet disagrees with itself about it (regauss takes the square root of each
-  bin; spasis does not). So it is a control, `Bin Law`, defaulting to Magnitude.
-  Turning an unmeasured assumption into a switch the operator can flip is a
-  better answer than picking one and hoping.
-- **The absolute calibration is unknown** — window, normalisation and headroom
-  are the host's. Hence `Reference Level` (dBFS that reads zero on the scale,
-  default −18 dBFS, EBU R68's alignment level) and `Sensitivity` (±12 dB trim).
-  The README says the calibration is nominal.
+  SUM, 20·log10(√64) = **18.06 dB** higher, and the first real rig pinned the
+  needle at the default −18 dBFS. **The ranges were not widened**: Reference
+  −40..0 and Sensitivity ±12 put 0 VU anywhere from an SDK volume of −52 dB to
+  +12 dB, and changing a range remaps every saved composition.
+- **The bins have been measured, and the old Parseval argument was wrong.**
+  This section used to say the level was immune to the bins' layout because a
+  sum of squares over every bin is the signal's power. That needs the bins to
+  be an orthonormal transform of the block, and Resolume's are not. earshot's
+  hostprobe, Arena 7.29.0, 2026-11-19 (`~/Projects/resolume/earshot/AGENTS.md`,
+  "Resolume's 64 bins, measured"): 64 linear bins of 375 Hz; **magnitudes**, of
+  the mono sum (L+R)/2; a sine of amplitude A reads 0.25–0.263 A in one bin;
+  each bin fits the sum of the magnitudes of 16 fine bins of a 2048-point Hann
+  FFT (inferred); a new spectrum about every 43 ms, held between.
+  - A full-scale 1 kHz sine is one bin of 0.2627: 20·log10(0.2627/8) =
+    **−29.67 dBFS** on this law. A fixed offset; Reference Level and
+    Sensitivity take it out. It is the "VU near −20 at the defaults" of the
+    v0.2.0 Arena session.
+  - **Noise reads about 6.4 dB over a tone of the same RMS** (white +6.4, pink
+    +6.5): a tone's one line is added once, a noise's sixteen incoherent lines
+    sixteen times. Computed from the inferred grouping, not measured. So on
+    this path no setting calibrates a tone and programme at once.
+- **`Bin Law` stays, defaulting to Magnitude**, which is what Resolume sends.
+  Power is for another host. Hidden while a device is chosen.
 - **It is not a sample-peak detector and cannot be.** A magnitude spectrum has
-  no phase, so the time-domain peak inside the block is unrecoverable. The PPM
-  and the bargraph are therefore driven by a block RMS: on a sine they differ
-  from a real PPM by the crest factor of a sine (3.01 dB), and on anything
-  peakier they under-read by that material's crest factor. **The ballistics are
-  the standard's, exactly; the detector is not, and no check here pretends
-  otherwise.** A real peak needs a real audio device — spasis has that code and
-  it is a v0.2 job.
-- **One spectrum per frame is the input's resolution.** A 5 ms transient inside a
-  16.7 ms video frame is already averaged before the plugin sees anything, so
-  the PPM's 3.16 ms integration time constant cannot be exercised by real
-  programme material through this path. The oversampled engine cannot fix that;
-  it is a property of taking audio from a video host.
-- **Stereo Pair is two instruments on one mono spectrum.** FFGL has one buffer to
-  give. A pair of VUs is the instrument people recognise, and both of them read
-  the programme. The README says so.
+  no phase. The PPM and the bargraph are driven by a block RMS here: 3.01 dB
+  under a real PPM on a sine, further under on anything peakier, and a
+  transient shorter than the 43 ms block is averaged before the plugin sees it.
+- **Stereo Pair is two instruments on one mono spectrum** on this path.
+
+### A capture device: the samples, through earshot
+
+`vfd::Input` (Vfd.cpp, still the only file that includes earshot) owns the
+Engine for the VFD and for the meters. `NeedlePlugin::AdvanceEngine` reads it
+when `Input::Chosen()` (Audio Input is not None, or the harness has fed
+samples) and hands the engine a per-channel amplitude from
+`Input::Levels( MeterLevels& )`:
+
+- **`average`: the full-wave rectified mean × π/2**, for the VU and the eye. A
+  VU is a rectifier into a moving coil, calibrated on a sine (ANSI C16.5), so
+  this is the instrument, not an approximation of an RMS meter: Gaussian noise
+  reads 20·lg(√π/2) = **−1.049 dB** against a sine of the same RMS. Do not
+  "fix" it to RMS (`meterRms` is the negative control).
+- **`peak`: the largest |sample|**, for the PPM and the bargraph. A sample
+  peak, not an inter-sample one.
+- **Over the samples that arrived since the last call, each exactly once.**
+  `Frame::audioTime × sampleRate` is the stream's sample count (exact), and
+  `peekWaveform` hands back the newest n. Not a fixed window: a window longer
+  than a frame counts a click in several frames, a shorter one misses clicks
+  (`meterWindow`: at 24 fps it misses every click in the check). A frame with
+  nothing new holds the last value (a device delivers in blocks; Resolume
+  draws one instant several times). At most 8192 samples a frame (171 ms at
+  48 kHz), which always fits earshot's peek buffer.
+- **The engine is untouched.** It still takes one amplitude per channel per
+  frame and integrates at 4800 Hz, so every physics check is as it was. The
+  cost: an event shorter than a frame is held for the frame. An isolated 2 ms
+  click charges the PPM for a whole frame (to −0.04 dB of its crest at 60 fps,
+  −1.02 dB at 144 fps) where IEC 60268-10's burst table wants far less. A
+  sub-frame drive would need the engine to step on the audio clock; not done.
+- **One drive, four instruments.** The engine steps all four from the one
+  amplitude, so the three that are not showing run on the shown one's detector
+  and take their own ballistic time to agree after a change of Type.
+- **Down is not host.** A device that is chosen and not delivering (Opening,
+  Missing, Failed, refused by `NEEDLE_NO_DEVICES`) rests the meters
+  (`Feed::Down`, one log line). Never the host's FFT in its place: the two
+  laws differ by tens of dB and a meter that swapped by itself could not be
+  read (`meterHostDown`). A Silent device is delivering zeros: the meters
+  rest on those.
+- **Stereo Pair is the device's first two channels**; one channel is both.
+- **Never run with a real device, in a host or out of one.** Everything above
+  is `--input` on earshot's `feed()` and the scripted backend.
 
 ## Frame one, and the priming trap
 
@@ -627,8 +654,10 @@ source/ArenaPresets.{h,cpp}   writes them out with a ledger (vendored)
 - **Arena's REST lists only the shown controls**, and needle hides what the current Type
   and Standard cannot reach, so the schema was harvested from a VU at its defaults (26
   controls). The presets cannot set Rise, Fall, Overshoot, Peak Hold, Hold Decay,
-  Persistence or the VFD's six (Bands, Multiplex Rate, Shutter, Audio Input, Rescan
-  Inputs, Status Lamp); those stay as the user left them. Every meter preset sets Standard
+  Persistence or the six appended after About (Bands, Multiplex Rate, Shutter, Audio
+  Input, Rescan Inputs, Status Lamp); those stay as the user left them. (Since Audio
+  Input became every Type's, a VU now shows it and Rescan Inputs; the schema has not
+  been harvested again, so the presets still do not store it.) Every meter preset sets Standard
   on, so the free ballistics do not act anyway.
 - `keep` (never stored): Reference Level, Sensitivity, Bin Law, Size, Position X/Y,
   Rotation, Mix, Audio. **VFD Display** sets Type, Background and the Back colour only
@@ -758,19 +787,24 @@ amber as designed); never in a host with a real device.
 
 ### Devices and CoreAudio
 
-- **VFD off never touches CoreAudio**, not even to list devices (rubens found
-  earshot's lookup starts CoreAudio for a name it then fails to match). The
-  Engine, the device list and any open happen on the first VFD frame, never in
-  the constructor. With the VFD off the Audio Input menu is None, System
-  default and fourteen "(none)", and a saved device key waits.
-- **A device opens only when the user picks one.** Leaving the VFD closes it;
-  coming back reopens it. Rescan Inputs lists again, and only on the VFD.
+- **A meter on Audio Input = None never touches CoreAudio**, not even to list
+  devices (rubens found earshot's lookup starts CoreAudio for a name it then
+  fails to match). The Engine, the device list and any open happen on the
+  first frame that reads the input, never in the constructor: a VFD frame, or
+  a meter's frame with a device chosen. Until then the menu is None, System
+  default and fourteen "(none)", and a saved device key waits. (Up to v0.2.1
+  the rule was "VFD off never": the meters did not read devices at all.)
+- **A device opens only when the user picks one**, and stays open across
+  Types: the meters read it too. None closes it. **Rescan Inputs lists on any
+  Type**: on a meter with None chosen it is the only way to fill the menu, it
+  is the operator asking, and it builds no Engine and selects nothing.
 - **Menu values are `earshot::deviceKey(name)`**, so a composition remembers a
   device by name, whatever order the machine lists them in.
 - `NEEDLE_NO_DEVICES=1` skips listing and refuses a device name before
   earshot sees it. verify.sh sets it for oxbow and the sweep, and for every
   VFD check except `--coreaudio`, which needs the real path to prove it is
-  never taken. `--devices` clears it for itself (its backend is scripted, and
+  never taken (it therefore leaves Audio Input on None and never presses
+  Rescan Inputs: on a meter those two now reach CoreAudio by design). `--devices` clears it for itself (its backend is scripted, and
   its case (j) sets the gate to prove the refusal).
 
 ### The checks, and would each hold on another rasteriser, at another raster?
@@ -780,7 +814,8 @@ Audio goes in through earshot's `feed()` on a scripted capture backend
 picture check runs at 1280×720 and at 320×180 (Size 1), and verify.sh runs
 each on the GPU and on Apple's software renderer (`NDTEST_RENDERER=software`,
 renderer chosen by id): every one passed on both, most with identical numbers.
-Every check has a negative control (`ndtest --negative`: 20 of 20 caught).
+Every check has a negative control (`ndtest --negative`: 20 of 20 caught at
+v0.2.0; 24 of 24 with `--input`'s four).
 Expected values come from the standard, the sources or the spec's millimetres,
 and the measured side from earshot's output or the picture: never a second
 copy of the formula under test.
@@ -815,6 +850,20 @@ VFD 0.583 ms/frame at 1280×720 and 0.593 at 1920×1080, the meters 0.015 and
 0.013 (2026-11-16); on the v0.2.0 tree 0.589 and 0.601, the meters 0.011 and
 0.014. Flat across rasters, so it is earshot's analysis and the harness's
 `feed()`, not the shader. Apple Silicon only.
+
+**The meters on a device: `--input` (no GL, v0.3.0).** Samples through
+`feed()`; the last block uses the scripted device.
+
+| Check | Measured (2026-12-04) | Tolerance, and where it comes from | Negative control |
+|---|---|---|---|
+| A1: a 997 Hz sine at Reference reads 0 on all four, and the host path's reading for the same `--level` | VU 0.0008 dB, the others 0.0000; pointers within 0.00006 of full scale of the host path's; bargraph 9 segments both | ±0.05 dB: a 16.7 ms block's rectified mean is within 0.3 % of the long-run mean and the movement averages the blocks; the sampled crest of 997 Hz at 48 kHz is within 0.02 % | (shares A2's and A5's) |
+| A2: Gaussian noise at the sine's RMS, VU mean over 7 s | −1.045 dB | −1.049 ± 0.15: 20·lg(√π/2) for a rectifier; 7 s through a 2.15 Hz movement is about 30 independent readings of 0.35 dB spread, three sigma of their mean | `meterRms` (reads 0.001) |
+| A3: left at Reference, right 10 dB under; a one-channel device | 0.000 and −10.000 (PPM), 0.001 and −9.999 (VU); mono identical | ±0.05 dB as A1; mono is `==` | `meterLeftOnly` |
+| A4: the VU on the sine at 44.1/48/96 kHz × 24–144 fps | −0.0017 to 0.0008 dB | ±0.05 dB as A1 | |
+| A4: ten 2 ms clicks, each somewhere else in its frame, PPM | all ten between one frame's charge, 1 − exp(−frame/3.161 ms), and the crest, at 24, 30, 50, 60, 144 fps | 0.1 dB under the charge (a frame is 33 or 34 engine steps at 144 fps), 0.01 over the crest. 1 kHz clicks, so a sample sits within 0.02 dB of the crest: at 3 kHz the sampled crest is up to 0.17 dB short and the check failed for that reason alone | `meterWindow` (0 of 10 at 24 fps) |
+| A5: None reads the host; Rescan lists and builds nothing; a chosen device is one Engine and one select; None closes it; a device that does not deliver rests the meter | counts exact; the PPM reads the scripted 0.25 sine at 5.94 dB (want 5.96) | counts; ±0.1 dB on a real-time thread's sine | `meterHostDown` |
+
+`--negative` is now 24 of 24.
 
 **C1 counts calls at earshot's three CoreAudio-capable entry points**
 (Engine built, devices listed, device selected) inside `vfd::Input`, and
@@ -979,16 +1028,23 @@ scan or the shutter model changes.
 
 ## Open questions
 
-- **What Resolume actually puts in those 64 bins.** Magnitude or power, what
-  normalisation, what window, and whether they really are linear to Nyquist.
-  `Bin Law` and `Sensitivity` are the hedge. Measuring it once, in any fleet
-  repo, would settle it for all of them.
-- **Whether the default Reference Level is the useful one.** −18 dBFS is EBU
-  R68's alignment level and it is a guess about a host whose calibration is
-  unknown. needle#1 is one data point — the old law pinned until the reference
-  was 18 dB higher — and the RMS law answers it, but an hour in Arena with a
-  known tone and a log of the bins would replace the guess with a number. The
-  Windows bench has no sound device, so it has to be a Mac or a box with one.
+- **What Resolume puts in those 64 bins: settled** (earshot's hostprobe,
+  2026-11-19; "Which audio input is read", above). Not settled there: whether
+  Arena's `FFTInputGain` scales them, and the noise-over-tone figure, which is
+  computed from the inferred grouping.
+- **Whether the host path should be re-footed on the measurement.** A tone is
+  29.67 dB low at the defaults, so on None the default Reference Level is not
+  the useful one. Moving the law's footing would remap every saved
+  composition, and it cannot be right for tone and programme both. The device
+  path is the answer given; changing the host path's default is Allan's call.
+- **The meters on a real device.** Never run: the microphone prompt inside
+  Resolume, a real device's block sizes against `Levels`, whether Resolume
+  repaints the menu after Rescan Inputs on a meter, and whether the Input
+  group's place at the bottom of the panel is findable. Also whether a meter
+  whose device is down should say so on its face; today only the log does.
+- **The Arena presets were harvested from a v0.2.1 VU**, which did not show
+  Audio Input. They still build and check; whether recalling one leaves a
+  chosen Audio Input alone has not been tried in Arena.
 - **Whether 54° of sweep and a 1.55:1 window read as a VU meter to somebody who
   owns one.** Nobody has seen this on a wall.
 - **Whether four instruments in one plugin is right**, or whether the bargraph

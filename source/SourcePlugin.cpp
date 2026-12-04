@@ -34,11 +34,12 @@ static CFFGLPluginInfo PluginInfo(
 	"persistence and a target that can be worn out.\n\n"
 	"The ballistics are integrated on the CPU at 4800 Hz, so a 60 fps frame cannot alias a 300 ms movement. "
 	"Standard locks every constant to its specification; Free hands the rise, the fall and the overshoot "
-	"back. The meters read the host's spectrum, as the RMS over every bin.\n\n"
+	"back. The meters read the host's spectrum, as the RMS over every bin, or an audio device you "
+	"choose in Audio Input: then a tone at Reference Level reads 0 and a Stereo Pair is left and right.\n\n"
 	"Type = VFD is a 1980s hi-fi fluorescent spectrum display: 31 third-octave columns (or 10 octaves) "
 	"from an IEC 61260 filter bank, peak dots that hold and fall, filament wires across the glass, and a "
 	"multiplexed scan a camera Shutter can catch. It listens to an audio device you choose, through the "
-	"earshot library; the other four Types never touch your audio hardware.",// Plugin description
+	"earshot library. Until you choose one or press Rescan Inputs, no audio hardware is touched.",// Plugin description
 	"Needle FFGL source"                                     // About
 );
 

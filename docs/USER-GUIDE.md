@@ -34,9 +34,12 @@ than captured from Resolume.*
 > meters moved to Resolume's own demo loop, but low: the VU reached about −20 VU at the default
 > settings. The VFD stayed dark, as designed, because no device was chosen. Before that, the only
 > real audio it had in a host was on a user's Resolume rig running v0.1.1 (needle#1). Resolume hands a
-> plugin a 64-bin spectrum, and nobody has measured whether those bins are magnitudes or powers, or
-> what level a full-scale tone produces, so the calibration is nominal, and **Bin Law** is there
-> so you can flip the one assumption that would otherwise be buried. In Resolume Arena 7.27.1 on software rendering, v0.2.1 passes the fleet's Arena gate: it loads, draws and stays up, 21 controls change the picture (3 once the control they depend on is set: the back colour needs Background above 0), and all 6 presets are listed and recall exactly. Its five audio controls need a sound input the virtual machine doesn't have.
+> plugin a 64-bin spectrum. It has since been measured (Arena 7.29): the bins are magnitudes, a
+> full-scale tone reads about 30 dB low on the meters, and noise reads about 6 dB higher than a tone
+> of the same level, so on Resolume's spectrum the calibration is nominal and depends on the
+> programme. **From v0.3.0 the four meters can read an audio input
+> directly instead** (**Audio Input**), which is a real level; that path has passed the offline
+> checks only and has not yet been run with a real device or inside Resolume. In Resolume Arena 7.27.1 on software rendering, v0.2.1 passes the fleet's Arena gate: it loads, draws and stays up, 21 controls change the picture (3 once the control they depend on is set: the back colour needs Background above 0), and all 6 presets are listed and recall exactly. Its five audio controls need a sound input the virtual machine doesn't have.
 > Before that, on Windows, the v0.2.0 release
 > loaded, registered as a source and drew its meters in Resolume Arena 7.27.1, with every control
 > Arena lists matching what the plugin declares. That was on software rendering, on a machine
@@ -89,7 +92,9 @@ log says `no audio on this layer -- every FFT bin is zero`. Play something and i
 
 **Then calibrate it.** Play programme at the level you want to call zero, or a line-up tone, and
 move **Reference Level** until the pointer sits on 0 VU. That one step matters more than any other,
-because what Resolume's spectrum reads for a given tone isn't known (see Bin Law, below).
+because Resolume's spectrum reads a tone about 30 dB low and music somewhere above that (see
+[Known limits](#known-limits)). Or choose a device in
+**Audio Input**: then a tone at Reference Level reads 0 with nothing to calibrate.
 
 > **Changed in v0.1.2 ([needle#1](https://github.com/stoatworks-labs/needle/issues/1)).** Up to
 > v0.1.1 the level was the square root of the *sum* of the bins, which reads **18 dB higher** than
@@ -145,28 +150,52 @@ The VU and PPM presets are Mono because a Stereo Pair of dials at the default Si
 or two of them; each says which.
 
 **Count** — **Mono** or **Stereo Pair**. A pair is two identical instruments side by side that move
-together as one panel when you rotate or move them. **Both read the same audio**: FFGL gives a
-plugin one spectrum, of the programme, so a stereo pair is the instrument people recognise rather
-than two measurements. Left and right will always agree.
+together as one panel when you rotate or move them. On Resolume's spectrum (**Audio Input** on
+None) **both read the same audio**: FFGL gives a plugin one spectrum, of the programme, so left
+and right always agree. With a device chosen in **Audio Input** they are the device's left and
+right channels (its first two; a one-channel device shows on both).
 
 **Reference Level** — the digital level the meter calls zero, from −40 dBFS to 0 dBFS. The default
 is **−18 dBFS**, EBU R68's alignment level, and close enough to SMPTE's −20 that you can find
 either. Zero means 0 VU on the VU, mark 4 on the PPM, the top LED on the bargraph and the point the
-magic eye shuts. Lower the reference and the meter reads higher. "dBFS" here is on the FFGL SDK's
+magic eye shuts. Lower the reference and the meter reads higher. On an audio input, dBFS is the usual
+one: a sine that just reaches full scale is 0 dBFS. On Resolume's spectrum it is the FFGL SDK's
 footing: every bin at 1.0 is 0 dBFS, so at the default the needle sits on 0 VU when the SDK's
 volume is −18 dB. With Sensitivity as well, 0 VU can be put anywhere from −52 dB to +12 dB.
 
-**Sensitivity** — a trim of ±12 dB on the input, 0 dB at the middle. It's there because the
-absolute calibration of Resolume's spectrum is unknown: Reference Level says what zero means,
-Sensitivity puts the programme where it should sit against it.
+**Sensitivity** — a trim of ±12 dB on the input, 0 dB at the middle. It's there because
+Resolume's spectrum has no fixed calibration: Reference Level says what zero means, Sensitivity
+puts the programme where it should sit against it. On an audio input, leave it at the middle.
 
-**Bin Law** — how the spectrum's values are read: **Magnitude** (the default) or **Power**. Nobody
-has measured which of the two Resolume sends, and plugins in this fleet disagree with each other
-about it, so it's a switch rather than a guess. Magnitude takes the square root of the mean of the
-squared bins; Power takes the square root of the plain mean. **To tell which is right on your rig**,
-change a tone by exactly 10 dB at the source and watch the meter: with the right law it moves
-10 dB; with the wrong one it moves 5 dB or 20 dB. Don't reach for Power to cure a needle that
-pins: on bins below 1.0 it reads *higher* than Magnitude.
+**Bin Law** — how Resolume's spectrum is read: **Magnitude** (the default) or **Power**. Resolume
+sends magnitudes (measured on Arena 7.29), so leave it on Magnitude there; Power is for a host that
+sends power. Magnitude takes the square root of the mean of the squared bins; Power takes the
+square root of the plain mean. **To tell which is right on another host**, change a tone by exactly
+10 dB at the source and watch the meter: with the right law it moves 10 dB; with the wrong one it
+moves 5 dB or 20 dB. Don't reach for Power to cure a needle that pins: on bins below 1.0 it reads
+*higher* than Magnitude. Bin Law is hidden while **Audio Input** names a device, which has no bins.
+
+**Audio Input** and **Rescan Inputs** (the Input group, at the bottom of the panel, below About) —
+where the level comes from. **None (host FFT)**, the default, is Resolume's spectrum for the layer.
+**System default** or a device by name makes the meter read that device's samples instead:
+
+- the **VU** and the **magic eye** read a rectified average, as a real VU's rectifier does, set so a
+  sine reads its own level. Noise and music read about 1 dB under a true-RMS meter, as on the real
+  instrument;
+- the **PPM** and the **bargraph** read the sample peak, and their own rise and fall-back follow;
+- a tone at Reference Level reads 0 on every instrument, whatever the programme's spectrum;
+- a **Stereo Pair** is the device's left and right.
+
+On a meter the menu holds only None and System default until you press **Rescan Inputs**, which
+lists your devices: until you ask, Needle never touches your audio hardware, not even to list it.
+A composition remembers a device by its name. If the device isn't there, is still opening or is
+refused, **the meter rests at the bottom**; it does not quietly go back to Resolume's spectrum,
+whose levels are a different thing. Choose None to go back. The first time a device is opened,
+macOS should ask whether Resolume may use the microphone.
+
+This reads a device, not the layer: what a clip plays inside Resolume reaches the meter only if
+you route it to an input (a loopback device, or a cable). **It has passed Needle's offline checks
+and has not yet been run with a real device or inside Resolume.**
 
 ---
 
@@ -344,8 +373,8 @@ third-octave display (nobody knows what the bins are, and a 64-bin linear spectr
 inside the low bands), so the VFD analyses audio itself, through the Stoatworks earshot library,
 from the device you pick in **Audio Input**. Until you pick one the display is dark and the status
 lamp is amber, even with music playing in Resolume: in Arena on a Mac, with Resolume's demo loop
-reaching the layer, it stayed dark and amber, as designed. Nothing is listed or opened until you switch Type to VFD: on the other four Types the
-plugin never touches your audio hardware. The first time a device is opened, macOS should ask
+reaching the layer, it stayed dark and amber, as designed. Nothing is listed or opened until you switch Type to VFD, choose a device, or press
+**Rescan Inputs**: a meter on **Audio Input** = None never touches your audio hardware. The first time a device is opened, macOS should ask
 whether Resolume may use the microphone (the plugin runs inside Resolume, so the prompt names
 Resolume); that hasn't been tried yet.
 
@@ -371,7 +400,8 @@ The controls the VFD adds, shown only when Type is VFD:
 - **Audio Input**: None (host FFT), System default, then up to fourteen devices by name. A
   composition remembers the device by its name, so it comes back even if the machine lists its
   devices in another order. **Rescan Inputs** lists the devices again (for a device
-  plugged in after you chose VFD).
+  plugged in after you chose VFD). The four meters read the same device (above), so it stays
+  open when you switch Type to one of them and closes when you choose None.
 - **Multiplex Rate** (50–500 Hz, default 100 Hz) and **Shutter**: the tube lights one column at a
   time, very fast. To the eye that's invisible, so at Shutter 0 (the eye) Multiplex Rate changes
   nothing on screen, by design. Turn Shutter up and you see the display as a camera with a rolling
@@ -382,7 +412,8 @@ The controls the VFD adds, shown only when Type is VFD:
 
 On the VFD, Count, Bin Law, the ballistics and the Look group are hidden, because the VFD reads
 none of them; Reference Level, Sensitivity, Peak Hold, Hold Decay and the Layout group still apply.
-The VFD's own controls sit at the bottom of the panel, below the About group.
+The VFD's own controls (the VFD group) and the Input group sit at the bottom of the panel, below
+the About group. Bands, Multiplex Rate, Shutter and Status Lamp are shown only on the VFD.
 
 ### Shutter and flashing
 
@@ -419,10 +450,12 @@ striped-pattern rule starts.
 
 ## How it works
 
-Once per frame Needle reads Resolume's 64-bin spectrum, takes a level from the RMS over every bin
-(read through Bin Law), and applies Reference Level and Sensitivity once. That level drives four
-instruments at once, whatever Type shows: the VU movement, the PPM detector the bargraph shares
-with it, the bargraph's hold, and the eye.
+Once per frame Needle takes a level and applies Reference Level and Sensitivity once. On
+**Audio Input** = None the level is the RMS over every bin of Resolume's 64-bin spectrum (read
+through Bin Law). On a device it is taken from the samples that arrived since the last frame,
+each counted exactly once: their rectified average for the VU and the eye, their peak for the PPM
+and the bargraph. That level drives four instruments at once, whatever Type shows: the VU
+movement, the PPM detector the bargraph shares with it, the bargraph's hold, and the eye.
 
 Those instruments are integrated at **4800 steps a second**, not once per frame. A frame is a
 twentieth to a seventh of the 300 ms the VU standard specifies, which is far too coarse to meet it
@@ -468,19 +501,26 @@ Nothing has been timed on Windows or inside Resolume.
   look in Resolume's inspector hasn't been looked at.
 - **On Resolume's own demo loops the meters read low** at the default settings: the VU near
   −20 VU, the PPM on its stop. Raise Sensitivity or lower Reference Level.
-- **The calibration is nominal.** Whether a full-scale tone produces a bin of 1.0 depends on the
-  host's window and normalisation, which the plugin can't discover. The level stands on the FFGL
-  SDK's own footing, chosen after one report from a real Resolume rig; nobody has yet logged what
-  Resolume puts in the bins for a known tone. Reference Level and Sensitivity are how you put the
-  needle where your programme sits, and Bin Law is a guess you can flip.
-- **It isn't a true-peak meter, and can't be.** A magnitude spectrum has no phase, so the peak
-  inside the block can't be got back. The PPM and bargraph are driven by a block RMS: on a sine
-  that reads 3.01 dB below a real PPM, and on peakier material (drums, speech, anything clipped)
-  further below by that material's crest factor.
-- **A transient shorter than a frame is already averaged** before Needle sees it: there's one
-  spectrum per frame. The PPM's 3.16 ms integration is honoured by the engine but can't be
-  exercised by programme through this path.
-- **A stereo pair is two instruments on one spectrum.** Both read the programme.
+- **On Resolume's spectrum the calibration is nominal, and it depends on the programme.**
+  Measured on Arena 7.29: a full-scale tone reads about 30 dB low (one bin of 0.26), and each bin
+  adds up the magnitudes inside it, so noise and music read about 6 dB higher than a tone of the
+  same level (that figure is computed from the measured bins, not measured itself). Reference
+  Level and Sensitivity put the needle where your programme sits; no setting is right for a tone
+  and for music at once. An audio input has neither problem.
+- **On Resolume's spectrum it isn't a peak meter, and can't be.** A magnitude spectrum has no
+  phase, so the peak inside the block can't be got back. The PPM and bargraph are driven by a
+  block RMS: on a sine that reads 3.01 dB below a real PPM, and on peakier material (drums,
+  speech, anything clipped) further below by that material's crest factor. A transient shorter
+  than Resolume's 43 ms block is already averaged before Needle sees it.
+- **On an audio input the peak is a sample peak, held for one frame.** Not a true (inter-sample)
+  peak; and because the level is taken once a frame, an isolated click a few milliseconds long is
+  shown to the PPM for a whole frame and reads higher than the standard's burst table says (up to
+  the click's own peak). Steady programme, and anything longer than a frame, is unaffected.
+- **The audio input has not been run with a real device, or inside Resolume.** Offline it reads a
+  tone at its level on all four meters, noise as a rectifier reads it, and left and right apart.
+  The microphone prompt, a real device's behaviour and Resolume's handling of the menu are untried.
+- **A stereo pair on Resolume's spectrum is two instruments on one spectrum.** Both read the
+  programme. On an audio input they are left and right.
 - **Three quoted figures come from background knowledge and were not checked against a
   document**: the PPM's 2 dB for a 5 ms burst, the BBC PPM's seven marks 4 dB apart, and the 6U5's
   100° shadow. Only the first can affect a ballistic claim.
@@ -525,8 +565,15 @@ the host's clock arrives in.
 
 **It moves, but barely, or pins.** Move **Reference Level** (higher reads lower), then
 **Sensitivity**. On Resolume's own demo loops, at the defaults, the VU sat near −20 VU and the PPM
-didn't leave its stop; Sensitivity 1 lifted them to about −15 VU and mark 2. Change **Bin Law** only if a 10 dB change at the source moves the meter 5 dB or
-20 dB (see Bin Law, above); on bins below 1.0, Power reads higher still.
+didn't leave its stop; Sensitivity 1 lifted them to about −15 VU and mark 2. That is Resolume's
+spectrum reading low (see Known limits); the other cure is a device in **Audio Input**. Leave
+**Bin Law** on Magnitude in Resolume; on bins below 1.0, Power reads higher still.
+
+**I chose a device in Audio Input and the meter sits at the bottom.** The device isn't delivering:
+it isn't there (plug it in and press **Rescan Inputs**), macOS hasn't given Resolume microphone
+access (System Settings > Privacy & Security > Microphone), or it is silent. The log says
+`an audio input is chosen and is not delivering`. The meter doesn't fall back to Resolume's
+spectrum by itself; choose None for that.
 
 **The Ballistics group shows only Standard.** That's Standard on: switch it off for Rise, Fall and
 Overshoot. Peak Hold and Hold Decay appear on the bargraph, Persistence on the magic eye.

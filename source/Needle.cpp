@@ -197,8 +197,8 @@ NeedlePlugin::NeedlePlugin()
 	// -- VFD -------------------------------------------------------------------
 	// After About because ids are never renumbered (Controls.h). Declaring the
 	// device menu here lists NO devices: the menu holds only the entries that
-	// need no enumeration until the first VFD frame (SPEC-needle-vfd.md,
-	// "VFD off never touches CoreAudio").
+	// need no enumeration until the first frame that reads the input: a VFD
+	// frame, a meter's with a device chosen, or a Rescan Inputs press.
 	option( PT_BANDS, "Bands", { "31 Thirds", "10 Octaves" }, 0.0f );
 	standard( PT_MULTIPLEX, "Multiplex Rate", kMultiplexDefault );
 	standard( PT_SHUTTER, "Shutter", 0.0f );
@@ -211,7 +211,11 @@ NeedlePlugin::NeedlePlugin()
 	SetParamInfo( PT_RESCAN, "Rescan Inputs", FF_TYPE_EVENT, false );
 	mParams[ PT_RESCAN ] = 0.0f;
 	option( PT_STATUS_LAMP, "Status Lamp", { "Off", "On" }, 1.0f );
-	group( PT_BANDS, PT_STATUS_LAMP, "VFD" );
+	// Two groups, because a meter shows the second without the first: Audio
+	// Input and Rescan Inputs serve all five Types (the lamp is the input's,
+	// and only the VFD has glass to draw it on).
+	group( PT_BANDS, PT_SHUTTER, "VFD" );
+	group( PT_INPUT, PT_STATUS_LAMP, "Input" );
 
 	// Hidden from the start, without raising events: the host reads the
 	// surface after construction, and vectrix (docs/NOTES.md there) measured
@@ -266,17 +270,26 @@ void NeedlePlugin::ApplyVisibility( bool raise )
 
 	// The VFD reads none of the meter's look and none of its ballistics: its
 	// level is earshot's Fast-weighted third, its colour is its phosphor. And
-	// the meters read none of the VFD's six. Type is never hidden, so every
-	// one of these has a way back.
-	const bool all = vfd && vfd::Neg().showAllOnVfd;
-	for( unsigned int id : { PT_COUNT, PT_BIN_LAW, PT_STANDARD, PT_FACE_R, PT_FACE_G, PT_FACE_B, PT_NEEDLE_R,
+	// the meters read none of the VFD's own four (Bands, Multiplex Rate,
+	// Shutter, and the Status Lamp, which is drawn on the VFD's glass). Type
+	// is never hidden, so every one of these has a way back.
+	//
+	// Audio Input and Rescan Inputs are always shown: every Type reads the
+	// device. Bin Law is a statement about the host's spectrum, so it is shown
+	// only while a meter reads that -- on None. Audio Input is the way back.
+	const bool all    = vfd && vfd::Neg().showAllOnVfd;
+	const bool device = mParams[ PT_INPUT ] != 0.0f;
+	show( PT_BIN_LAW, ( !vfd && !device ) || all );
+	for( unsigned int id : { PT_COUNT, PT_STANDARD, PT_FACE_R, PT_FACE_G, PT_FACE_B, PT_NEEDLE_R,
 							 PT_NEEDLE_G, PT_NEEDLE_B, PT_SCALE_STYLE, PT_LAMP, PT_GLASS, PT_WEAR } )
 		show( id, !vfd || all );
 	if( all )
 		for( unsigned int id : { PT_RISE, PT_FALL, PT_OVERSHOOT, PT_PERSISTENCE } )
 			show( id, true );
-	for( unsigned int id = PT_BANDS; id <= PT_STATUS_LAMP; ++id )
+	for( unsigned int id : { PT_BANDS, PT_MULTIPLEX, PT_SHUTTER, PT_STATUS_LAMP } )
 		show( id, vfd );
+	show( PT_INPUT, true );
+	show( PT_RESCAN, true );
 }
 
 FFResult NeedlePlugin::InitGL( const FFGLViewportStruct* vp )
@@ -339,8 +352,9 @@ FFResult NeedlePlugin::SetFloatParameter( unsigned int index, float value )
 
 	if( index == PT_RESCAN )
 	{
-		// On the press, once (spasis's Rescan). Only while the VFD is drawn:
-		// listing devices starts CoreAudio, and VFD off never does.
+		// On the press, once (spasis's Rescan). Listing devices starts
+		// CoreAudio, and this is the operator asking for exactly that: on a
+		// meter it is how the menu gets its devices at all.
 		const bool down = value >= 0.5f;
 		if( down && !mRescanHeld && mVfdInput.Rescan() )
 			PublishVfdMenu( true );
@@ -349,12 +363,12 @@ FFResult NeedlePlugin::SetFloatParameter( unsigned int index, float value )
 		return FF_SUCCESS;
 	}
 	if( index == PT_INPUT )
-		mVfdInput.Want( value );// stored; acted on only on VFD frames
+		mVfdInput.Want( value );// stored; acted on only on a frame that reads the input
 
 	mParams[ index ] = value;
 
-	// Type and Standard decide what the inspector is even shown.
-	if( index == PT_TYPE || index == PT_STANDARD )
+	// Type, Standard and Audio Input decide what the inspector is even shown.
+	if( index == PT_TYPE || index == PT_STANDARD || index == PT_INPUT )
 		ApplyVisibility( true );
 	return FF_SUCCESS;
 }
@@ -412,16 +426,23 @@ Settings NeedlePlugin::CurrentSettings() const
 	return s;
 }
 
-float NeedlePlugin::InputLevel() const
+int NeedlePlugin::ReadBins( float* bins ) const
 {
 	const ParamInfo* info = FindParamInfo( PT_AUDIO );
 	if( info == nullptr )
-		return 0.0f;
-
-	float bins[ audio::kBins ] = { 0.0f };
+		return 0;
 	const int n = std::min( audio::kBins, static_cast< int >( info->elements.size() ) );
 	for( int i = 0; i < n; ++i )
 		bins[ i ] = info->elements[ static_cast< size_t >( i ) ].value;
+	return n;
+}
+
+float NeedlePlugin::InputLevel() const
+{
+	float     bins[ audio::kBins ] = { 0.0f };
+	const int n                    = ReadBins( bins );
+	if( n == 0 )
+		return 0.0f;
 
 	const bool power = OptionIndex( PT_BIN_LAW, kBinLawCount ) == static_cast< int >( BinLaw::Power );
 	return audio::LevelFromSpectrum( bins, n, power );
@@ -431,15 +452,56 @@ void NeedlePlugin::AdvanceEngine( double hostSeconds )
 {
 	mEngine.SetSettings( CurrentSettings() );
 
-	// One spectrum arrives per frame and it is the programme, not a channel --
-	// FFGL 2.1 has exactly one FF_USAGE_FFT buffer to offer. A stereo pair
-	// therefore shows the same level twice: it is the instrument people
-	// recognise rather than two measurements, and the README says so.
-	//
 	// Both meters are fed and integrated whatever Count says, so switching to
 	// Mono and back cannot leave the right one showing a stale level.
-	const double level = InputLevel();
-	const double a[ Engine::kMaxChannels ] = { level, level };
+	double a[ Engine::kMaxChannels ] = { 0.0, 0.0 };
+
+	if( mVfdInput.Chosen() )
+	{
+		// A capture device (Audio Input is not None). The samples themselves,
+		// so the level is a level: a sine at Reference Level reads 0, whatever
+		// the programme's spectrum, and a Stereo Pair is the device's left and
+		// right (a one-channel device is both).
+		//
+		// Which detector depends on the instrument -- a VU's rectifier
+		// averages, a PPM's catches peaks (`vfd::MeterLevels`). The engine
+		// integrates all four instruments on every frame from the one drive,
+		// so the three that are not showing run on the shown one's detector
+		// and take their own ballistic time to agree after a change of Type.
+		mVfdInput.Activate();
+		if( mVfdInput.ListCount() != mVfdMenuShown )
+			PublishVfdMenu( true );
+		float     bins[ audio::kBins ] = { 0.0f };
+		const int n                    = ReadBins( bins );
+		mVfdInput.Update( hostSeconds, bins, n );
+
+		vfd::MeterLevels levels;
+		const MeterType  type = static_cast< MeterType >( OptionIndex( PT_TYPE, kMeterTypeCount ) );
+		const bool       peak = type == MeterType::Ppm || type == MeterType::Bargraph;
+		if( mVfdInput.Levels( levels ) )
+		{
+			mFeed = Feed::Device;
+			for( int c = 0; c < Engine::kMaxChannels; ++c )
+				a[ c ] = peak ? levels.peak[ c ] : levels.average[ c ];
+		}
+		else
+		{
+			// Chosen and not delivering (opening, missing, refused): the meters
+			// rest. Never the host's FFT in its place: that is another level
+			// law, and a meter that swapped laws by itself could not be read.
+			mFeed = Feed::Down;
+			if( vfd::Neg().meterHostDown )
+				a[ 0 ] = a[ 1 ] = InputLevel();
+		}
+	}
+	else
+	{
+		// The host's spectrum. One arrives per frame and it is the programme,
+		// not a channel -- FFGL 2.1 has exactly one FF_USAGE_FFT buffer to
+		// offer -- so a stereo pair shows the same level twice.
+		mFeed = Feed::HostFft;
+		a[ 0 ] = a[ 1 ] = InputLevel();
+	}
 	mEngine.Frame( hostSeconds, a, Engine::kMaxChannels );
 }
 
@@ -696,16 +758,26 @@ FFResult NeedlePlugin::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 		mVfdRenderer.Draw( BuildVfdPicture( width, height ), pGL->HostFBO );
 		return FF_SUCCESS;
 	}
-	mVfdInput.Deactivate();// closes a device the VFD opened; nothing if it never ran
+	if( !mVfdInput.Chosen() )
+		mVfdInput.Deactivate();// a meter on None: closes any device; nothing if none was open
 
 	// A meter that never moves is the commonest support question there is, and
 	// from the front it is indistinguishable from a broken plugin. One line per
 	// transition says which it is.
+	switch( mFeed )
 	{
-		const float level = InputLevel();
-		diag::stateChanged( mTag + "audio", mTag + ( level > 1e-6f
+	case Feed::Device:
+		diag::stateChanged( mTag + "audio", mTag + "the meters read the audio input" );
+		break;
+	case Feed::Down:
+		diag::stateChanged( mTag + "audio", mTag + "an audio input is chosen and is not delivering -- the meters rest "
+												  "(not there, still opening, or refused: Rescan Inputs, or None)" );
+		break;
+	default:
+		diag::stateChanged( mTag + "audio", mTag + ( InputLevel() > 1e-6f
 														 ? "audio present on the layer"
 														 : "no audio on this layer -- every FFT bin is zero" ) );
+		break;
 	}
 
 	const Frame frame = BuildFrame( width, height );
@@ -751,14 +823,8 @@ void NeedlePlugin::AdvanceVfd( double hostSeconds )
 
 	const vfd::DisplaySettings s = VfdSettings();
 
-	float bins[ audio::kBins ] = { 0.0f };
-	int   n                    = 0;
-	if( const ParamInfo* info = FindParamInfo( PT_AUDIO ) )
-	{
-		n = std::min( audio::kBins, static_cast< int >( info->elements.size() ) );
-		for( int i = 0; i < n; ++i )
-			bins[ i ] = info->elements[ static_cast< size_t >( i ) ].value;
-	}
+	float     bins[ audio::kBins ] = { 0.0f };
+	const int n                    = ReadBins( bins );
 	mVfdDisplay.Advance( mVfdInput.Update( hostSeconds, bins, n ), s );
 	mVfdSeconds = hostSeconds;
 }

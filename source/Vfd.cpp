@@ -29,6 +29,13 @@ constexpr const char* kHostLabel    = "None (host FFT)";
 constexpr const char* kDefaultLabel = "System default";
 constexpr const char* kEmptySlot    = "(none)";
 
+/// The most samples `Input::Levels` reads back in one frame. earshot's peek
+/// buffer is sized once, for its longest analysis window at 192 kHz (14,400
+/// samples and more), so 8192 always fits: 171 ms at 48 kHz, 43 ms at 192 kHz
+/// -- more than a 24 fps frame at either. A longer gap is a stall, and takes
+/// the newest 8192.
+constexpr int kPeekMax = 8192;
+
 // ---- colour: CSS Color 4, section 10.2 --------------------------------------
 struct Mat3
 {
@@ -350,7 +357,9 @@ void Input::BuildEngine()
 	else
 		engine = std::make_unique< earshot::Engine >( c );
 	if( !engine->ok() )
-		diag::error( "earshot could not allocate: the VFD will stay dark" );
+		diag::error( "earshot could not allocate: the VFD will stay dark and a meter on a device will rest" );
+	peekL.assign( kPeekMax, 0.0f );
+	peekR.assign( kPeekMax, 0.0f );
 }
 
 void Input::List()
@@ -384,7 +393,7 @@ void Input::List()
 			slots[ i ].value = static_cast< float >( i );
 	listed = true;
 	++listCount;
-	diag::info( "VFD audio inputs: " + std::to_string( devices.size() ) + " device(s) listed" );
+	diag::info( "audio inputs: " + std::to_string( devices.size() ) + " device(s) listed" );
 }
 
 void Input::Want( float key )
@@ -415,17 +424,15 @@ void Input::Deactivate()
 		Calls().selects.fetch_add( 1 );
 		engine->selectDevice( nullptr );
 		applied = 0.0f;
-		diag::info( "VFD audio input closed: Type left VFD" );
+		diag::info( "audio input closed: nothing reads it" );
 	}
 }
 
 bool Input::Rescan()
 {
-	if( !active )
-		return false;
 	List();
 	// A remembered device that was missing may be back: ask again.
-	if( wanted != 0.0f && engine )
+	if( active && wanted != 0.0f && engine )
 	{
 		Calls().selects.fetch_add( 1 );
 		engine->selectDevice( nullptr );
@@ -456,12 +463,12 @@ void Input::Apply()
 	applied = wanted;
 	if( !name.empty() && DevicesDisabled() )
 	{
-		diag::info( "VFD audio input refused (NEEDLE_NO_DEVICES): " + name );
+		diag::info( "audio input refused (NEEDLE_NO_DEVICES): " + name );
 		return;
 	}
 	Calls().selects.fetch_add( 1 );
 	engine->selectDevice( name.c_str() );
-	diag::info( "VFD audio input: " + ( name.empty() ? std::string( "host FFT" ) : name ) );
+	diag::info( "audio input: " + ( name.empty() ? std::string( "host FFT" ) : name ) );
 }
 
 const earshot::Frame* Input::Update( double hostSeconds, const float* fft, int fftCount )
@@ -487,8 +494,63 @@ Lamp Input::LampState() const
 	return lastFromDevice ? Lamp::Green : Lamp::Amber;
 }
 
+bool Input::Levels( MeterLevels& out )
+{
+	out = MeterLevels();
+	if( !engine )
+		return false;
+	const earshot::Frame& f = engine->frame();
+	if( f.source != earshot::Source::Device || f.sampleRate <= 0 )
+	{
+		levelsStarted = false;
+		held          = MeterLevels();
+		return false;
+	}
+	if( !levelsStarted || f.generation != levelsGen )
+	{
+		// A new stream: its audio clock starts at zero, so everything it has
+		// delivered so far is new.
+		levelsStarted = true;
+		levelsGen     = f.generation;
+		levelsAt      = 0;
+		held          = MeterLevels();
+	}
+	// audioTime is samples / rate, both exact, so this is the sample count.
+	const long long now   = std::llround( f.audioTime * static_cast< double >( f.sampleRate ) );
+	const long long fresh = now - levelsAt;
+	levelsAt              = now;
+	int n = static_cast< int >( std::min< long long >( std::max< long long >( fresh, 0 ), kPeekMax ) );
+	if( Neg().meterWindow )
+		n = 1024;
+	// Nothing new this frame (the device delivers in blocks, and a host may
+	// draw one instant several times): what was read last still stands.
+	if( n > 0 && engine->peekWaveform( peekL.data(), peekR.data(), n ) )
+	{
+		const float* side[ 2 ] = { peekL.data(), Neg().meterLeftOnly ? peekL.data() : peekR.data() };
+		for( int c = 0; c < 2; ++c )
+		{
+			double sum = 0.0, squares = 0.0, peak = 0.0;
+			for( int i = 0; i < n; ++i )
+			{
+				double a = std::fabs( static_cast< double >( side[ c ][ i ] ) );
+				if( !( a <= 1.0e6 ) )
+					a = 0.0;// NaN or a wild value from a driver: not programme
+				sum += a;
+				squares += a * a;
+				peak = std::max( peak, a );
+			}
+			// pi/2: a sine's rectified mean is 2/pi of its amplitude.
+			held.average[ c ] = Neg().meterRms ? std::sqrt( 2.0 * squares / n ) : 1.5707963267948966 * sum / n;
+			held.peak[ c ]    = peak;
+		}
+	}
+	out = held;
+	return true;
+}
+
 void Input::FeedBegin( int sampleRate, int channels )
 {
+	fed = true;
 	BuildEngine();
 	engine->feedBegin( sampleRate, channels );
 }

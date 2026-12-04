@@ -11,7 +11,8 @@
 // hold. No check opens an audio device: `main` installs a scripted capture
 // backend (below) before any plugin exists, so even the device menu lists
 // scripted devices. The one exception is `--coreaudio`, which must run the
-// real backend to prove the plugin never reaches it with the VFD off.
+// real backend to prove the plugin never reaches it on a meter whose Audio
+// Input is None. The meters' own device path (`--input`) is fed the same way.
 //
 // A signal here is a function of the sample index, evaluated in double, so it
 // never depends on how the frames chop it: a 24 fps run and a 144 fps run feed
@@ -147,6 +148,10 @@ const NegativeEntry kNegatives[] = {
 	{ "menuByIndex", "--devices", "device elements valued by position, not by name" },
 	{ "listAtConstruction", "--coreaudio", "woofer's shape: devices listed in the constructor" },
 	{ "showAllOnVfd", "--visible", "every control shown on the VFD" },
+	{ "meterRms", "--input", "the VU's detector as RMS, not a rectified average" },
+	{ "meterLeftOnly", "--input", "the left channel handed to both meters of a pair" },
+	{ "meterHostDown", "--input", "a chosen device that is down falls back to the host's FFT" },
+	{ "meterWindow", "--input", "the newest 1024 samples each frame, not the ones that arrived" },
 };
 
 void ArmNegative()
@@ -172,6 +177,10 @@ void ArmNegative()
 	n.resetOnResize   = NegIs( "resetOnResize" );
 	n.showAllOnVfd    = NegIs( "showAllOnVfd" );
 	n.menuByIndex     = NegIs( "menuByIndex" );
+	n.meterRms        = NegIs( "meterRms" );
+	n.meterLeftOnly   = NegIs( "meterLeftOnly" );
+	n.meterHostDown   = NegIs( "meterHostDown" );
+	n.meterWindow     = NegIs( "meterWindow" );
 	vfd::Input::negListAtConstruction = NegIs( "listAtConstruction" );
 	std::fprintf( stderr, "ndtest: negative control %s planted\n", g_negative.c_str() );
 }
@@ -1771,21 +1780,34 @@ int runDevices()
 				   "(g) Rescan with Gone Mic connected: listed with its key, reopened by name (opened \"" +
 					   std::string( st.opened ) + "\")" );
 		}
-		// (h) Leaving VFD closes the device; Rescan does nothing off VFD;
-		// coming back reopens it.
+		// (h) Leaving the VFD for a meter keeps the device: the meter reads it.
+		// None closes it; Rescan on a meter lists (the operator asked) and
+		// builds nothing; the device again, and the meter opens it itself.
 		{
 			p.SetFloatParameter( PT_TYPE, 2.0f );
 			draw();
-			const bool closed = waitFor( [ & ] { return state() == earshot::CaptureState::Closed; }, 5.0 );
-			const int  lists  = calls.lists.load();
+			waitFor( [] { return false; }, 0.3 );
+			const bool kept = state() == earshot::CaptureState::Running && p.MeterFeed() == NeedlePlugin::Feed::Device &&
+							  p.EngineState().Channel( 0 ).litSegments > 0;
+			p.SetFloatParameter( PT_INPUT, 0.0f );
+			const bool closed = waitFor( [ & ] { return state() == earshot::CaptureState::Closed; }, 5.0 ) &&
+								p.MeterFeed() == NeedlePlugin::Feed::HostFft;
+			const int lists = calls.lists.load(), engines = calls.engines.load(), selects = calls.selects.load();
 			p.SetFloatParameter( PT_RESCAN, 1.0f );
 			p.SetFloatParameter( PT_RESCAN, 0.0f );
 			draw();
-			const bool quiet = calls.lists.load() == lists;
+			const bool listed = calls.lists.load() == lists + 1 && calls.engines.load() == engines &&
+								calls.selects.load() == selects && state() == earshot::CaptureState::Closed;
+			p.SetFloatParameter( PT_INPUT, gone );
+			const bool again = waitFor( [ & ] { return state() == earshot::CaptureState::Running; }, 5.0 );
 			p.SetFloatParameter( PT_TYPE, static_cast< float >( kTypeVfd ) );
-			const bool back = waitFor( [ & ] { return state() == earshot::CaptureState::Running; }, 5.0 );
-			Check( closed && quiet && back, "(h) Type to the bargraph closes the device (" + std::string( closed ? "Closed" : "still open" ) +
-												"), Rescan there lists nothing, back to VFD reopens it" );
+			draw();
+			const bool back = state() == earshot::CaptureState::Running;
+			Check( kept && closed && listed && again && back,
+				   std::string( "(h) Type to the bargraph keeps the device and the bargraph reads it (" ) +
+					   ( kept ? "Running, segments lit" : "NOT" ) + "); None closes it (" + ( closed ? "Closed" : "still open" ) +
+					   "); Rescan on the meter lists once, builds and selects nothing (" + ( listed ? "so" : "NOT" ) +
+					   "); the device again opens from the meter (" + ( again ? "Running" : "NOT" ) + ") and the VFD keeps it" );
 		}
 		inst.reset();
 		// (i) A composition saved with a device: the key arrives with the VFD
@@ -1813,7 +1835,7 @@ int runDevices()
 			if( p2.VfdInput().EngineForTest() )
 				p2.VfdInput().EngineForTest()->status( st );
 			Check( quietOff && running && std::string( st.opened ) == "Test Mic",
-				   "(i) a saved Test Mic key: nothing selected while the VFD is off, opened by name on the first VFD frame" );
+				   "(i) a saved Test Mic key: nothing selected until a frame is drawn, opened by name on the first one" );
 		}
 		// (j) NEEDLE_NO_DEVICES refuses a device name before earshot sees it.
 		{
@@ -1843,11 +1865,17 @@ int runDevices()
 }
 
 //---------------------------------------------------------------------------
-// --coreaudio (C1): with the VFD off, nothing reaches earshot at all.
+// --coreaudio (C1): a meter on Audio Input = None never reaches earshot.
+//
+// The REAL backend, so it must never ask for a device: Audio Input stays on
+// None and Rescan Inputs is not pressed (on a meter each is the operator
+// asking for CoreAudio, and `--devices` and `--input` cover both on the
+// scripted backend). Everything else is set to everything.
 //---------------------------------------------------------------------------
 int runCoreAudio()
 {
-	std::printf( "VFD off never touches CoreAudio: the real backend, every control, every other Type\n\n" );
+	std::printf( "a meter on Audio Input = None never touches CoreAudio: the real backend, every other control, "
+				 "every meter\n\n" );
 	const int before = failures;
 	unsetenv( "NEEDLE_NO_DEVICES" );
 	Host host;
@@ -1858,7 +1886,7 @@ int runCoreAudio()
 	{
 		Target t;
 		t.Create( r.w, r.h );
-		bool engines = false;
+		bool engines = false, host_ = true;
 		{
 			Instance i( r.w, r.h );
 			ProcessOpenGLStruct gl = {};
@@ -1871,32 +1899,358 @@ int runCoreAudio()
 				{
 					if( id == PT_TYPE || id == PT_AUDIO || ( id >= PT_ABOUT_TEXT && id < kAboutEnd ) )
 						continue;// About buttons open a browser
+					if( id == PT_INPUT || id == PT_RESCAN )
+						continue;// the two that ask for a device
 					const float values[] = { 0.0f, 1.0f, 0.5f };
 					for( float v : values )
 						i.set( id, v );
 				}
-				i.set( PT_INPUT, earshot::deviceKey( "Test Mic" ) );
-				i.set( PT_INPUT, earshot::deviceKey( earshot::kDefaultDevice ) );
-				i.set( PT_RESCAN, 1.0f );
-				i.set( PT_RESCAN, 0.0f );
 				i.inject( -12.0 );
 				for( int f = 0; f < 5; ++f )
 				{
 					i.plugin.SetTime( now += 1.0 / 60.0 );
 					i.plugin.ProcessOpenGL( &gl );
+					host_ = host_ && i.plugin.MeterFeed() == NeedlePlugin::Feed::HostFft;
 				}
 			}
 			engines = i.plugin.VfdInput().EngineForTest() != nullptr;
 		}
-		Check( calls.engines.load() == 0 && calls.lists.load() == 0 && calls.selects.load() == 0 && !engines,
-			   std::string( r.name ) + ": VU, PPM, bargraph and eye, every control at 0, 1 and 0.5, Audio Input set to "
-				   "two device keys, Rescan pressed, 20 frames drawn: earshot Engines built " +
+		Check( calls.engines.load() == 0 && calls.lists.load() == 0 && calls.selects.load() == 0 && !engines && host_,
+			   std::string( r.name ) + ": VU, PPM, bargraph and eye on Audio Input = None, every other control at 0, 1 "
+				   "and 0.5, 20 frames drawn, all read from the host's FFT: earshot Engines built " +
 				   std::to_string( calls.engines.load() ) + ", device lists " + std::to_string( calls.lists.load() ) +
 				   ", selects " + std::to_string( calls.selects.load() ) + " (all must be 0)" );
 		t.Destroy();
 	}
 	return Done( before );
 }
+
+//---------------------------------------------------------------------------
+// --input (A1-A5): the four meters on a capture device.
+//
+// No GL and no device: samples go in through earshot's feed(), exactly as a
+// device's would, and the plugin's own `AdvanceEngine` reads them. What is
+// claimed is in `vfd::MeterLevels` (Vfd.h) and AGENTS.md, "Which audio input
+// is read".
+//---------------------------------------------------------------------------
+namespace
+{
+/// Left and right at sample k.
+using Pair = std::function< void( long long, double&, double& ) >;
+
+struct MeterRig
+{
+	NeedlePlugin         p;
+	Pair                 signal;
+	int                  rate, channels;
+	double               fps;
+	long long            n = 0, frame = 0;
+	std::vector< float > buf;
+
+	MeterRig( MeterType type, Pair s, double framesPerSecond = 60.0, int sampleRate = kFeedRate, int deviceChannels = 2 )
+		: signal( std::move( s ) ), rate( sampleRate ), channels( deviceChannels ), fps( framesPerSecond )
+	{
+		p.SetFloatParameter( PT_TYPE, static_cast< float >( static_cast< int >( type ) ) );
+		p.SetFloatParameter( PT_COUNT, 1.0f );
+		p.VfdInput().FeedBegin( rate, channels );
+	}
+	/// One host frame: the audio it covers, then the plugin's own engine step.
+	void Frame()
+	{
+		const long long count = FrameSamples( frame++, fps, rate );
+		buf.resize( static_cast< size_t >( count * channels ) );
+		for( long long k = 0; k < count; ++k )
+		{
+			double l = 0.0, r = 0.0;
+			signal( n + k, l, r );
+			buf[ static_cast< size_t >( channels * k ) ] = static_cast< float >( l );
+			if( channels > 1 )
+				buf[ static_cast< size_t >( channels * k + 1 ) ] = static_cast< float >( r );
+		}
+		p.VfdInput().Feed( buf.data(), static_cast< int >( count ) );
+		n += count;
+		p.AdvanceEngine( static_cast< double >( n ) / rate );
+	}
+	void Run( double seconds )
+	{
+		const long long frames = std::llround( seconds * fps );
+		for( long long k = 0; k < frames; ++k )
+			Frame();
+	}
+	const ChannelState& Ch( int c ) const { return p.EngineState().Channel( c ); }
+};
+
+Pair Both( Signal s )
+{
+	return [ s ]( long long k, double& l, double& r ) { l = r = s( k ); };
+}
+
+/// What the shown instrument reads, in dB on its own scale: the pointer's
+/// deflection taken back through the scale it is drawn against.
+double ReadingDb( const MeterRig& rig, MeterType type, int channel = 0 )
+{
+	if( type == MeterType::Ppm || type == MeterType::Bargraph )
+		return rig.Ch( channel ).ppmDb;
+	return 20.0 * std::log10( std::max( 1e-12, AmplitudeForDeflection( ScaleFor( type ), rig.Ch( channel ).deflection ) ) );
+}
+
+const char* MeterName( MeterType t )
+{
+	switch( t )
+	{
+	case MeterType::Vu: return "VU";
+	case MeterType::Ppm: return "PPM";
+	case MeterType::Bargraph: return "bargraph";
+	default: return "eye";
+	}
+}
+} // namespace
+
+int runInput()
+{
+	std::printf( "the four meters on a capture device: samples through earshot's feed(), no device opened\n\n" );
+	const int        before  = failures;
+	const double     refAmp  = AmpFromDb( ReferenceDefault() );
+	const MeterType  types[] = { MeterType::Vu, MeterType::Ppm, MeterType::Bargraph, MeterType::Eye };
+	unsetenv( "NEEDLE_NO_DEVICES" );
+
+	// ---- A1: a sine at Reference Level reads 0 on every instrument, and what
+	// the host path reads for the same `--level`. 997 Hz, so no sample sits on
+	// the crest by construction.
+	std::printf( "  -- A1: a sine reads its level\n" );
+	for( MeterType type : types )
+	{
+		MeterRig rig( type, Both( Sine( 997.0, refAmp, kFeedRate ) ) );
+		rig.Run( 4.0 );
+		// The same instrument on the host's spectrum, every bin at the level.
+		NeedlePlugin hostp;
+		hostp.SetFloatParameter( PT_TYPE, static_cast< float >( static_cast< int >( type ) ) );
+		WriteLevel( hostp, ReferenceDefault() );
+		for( int f = 0; f <= 240; ++f )
+			hostp.AdvanceEngine( f / 60.0 );
+		const double dev  = ReadingDb( rig, type );
+		const double viaH = rig.Ch( 0 ).deflection - hostp.EngineState().Channel( 0 ).deflection;
+		// 0.05 dB: the rectified mean of a 16.7 ms block of 997 Hz is within
+		// 0.3 % of the long-run mean and the movement averages the blocks; a
+		// peak over 16 cycles of 997 Hz at 48 kHz is within 0.02 % of the crest.
+		Check( rig.p.MeterFeed() == NeedlePlugin::Feed::Device && std::fabs( dev ) <= 0.05 && std::fabs( viaH ) <= 0.004 &&
+				   ( type != MeterType::Bargraph ||
+					 rig.Ch( 0 ).litSegments == hostp.EngineState().Channel( 0 ).litSegments ),
+			   std::string( MeterName( type ) ) + ": a 997 Hz sine at Reference reads " + F( dev, 4 ) +
+				   " dB (want 0, +-0.05), its pointer " + F( viaH, 5 ) + " of full scale from the host path's at the same level" +
+				   ( type == MeterType::Bargraph ? ", " + std::to_string( rig.Ch( 0 ).litSegments ) + " segments both" : "" ) );
+	}
+
+	// ---- A2: noise. A VU is a rectifier and a moving coil, calibrated on a
+	// sine: Gaussian noise of the same RMS reads 20 lg( sqrt(pi)/2 ) = -1.049 dB.
+	std::printf( "  -- A2: noise reads as a rectifier reads it\n" );
+	{
+		const double sigma = refAmp / std::sqrt( 2.0 );// the sine's RMS
+		std::mt19937_64                    gen( 20261204 );
+		std::normal_distribution< double > normal( 0.0, sigma );
+		std::vector< double >              noise( static_cast< size_t >( kFeedRate ) * 12 );
+		for( double& v : noise )
+			v = normal( gen );
+		MeterRig rig( MeterType::Vu, [ & ]( long long k, double& l, double& r ) { l = r = noise[ static_cast< size_t >( k ) ]; } );
+		rig.Run( 4.0 );
+		// The pointer breathes with the noise: its mean over the next 7 s.
+		double sum = 0.0;
+		long   m   = 0;
+		for( int f = 0; f < 7 * 60; ++f, ++m )
+		{
+			rig.Frame();
+			sum += AmplitudeForDeflection( ScaleFor( MeterType::Vu ), rig.Ch( 0 ).deflection );
+		}
+		const double db   = 20.0 * std::log10( sum / m );
+		const double want = 20.0 * std::log10( std::sqrt( kPi ) / 2.0 );
+		// 0.15 dB: 7 s of white noise through a 2.15 Hz movement leaves about
+		// 30 independent readings of spread 0.35 dB each; three sigma of their mean.
+		Check( std::fabs( db - want ) <= 0.15, "white noise at the sine's RMS: the VU's mean reading is " + F( db, 3 ) +
+												   " dB (want " + F( want, 3 ) + ", +-0.15; an RMS detector would say 0, the "
+												   "host's summed-magnitude bins about +6.4)" );
+	}
+
+	// ---- A3: left and right are two channels; one channel is both.
+	std::printf( "  -- A3: a Stereo Pair is the device's left and right\n" );
+	{
+		const Signal left  = Sine( 997.0, refAmp, kFeedRate );
+		const Signal right = Sine( 997.0, refAmp * AmpFromDb( -10.0 ), kFeedRate );
+		const Pair   lr    = [ = ]( long long k, double& l, double& r ) {
+            l = left( k );
+            r = right( k );
+		};
+		for( MeterType type : { MeterType::Ppm, MeterType::Vu } )
+		{
+			MeterRig rig( type, lr );
+			rig.Run( 4.0 );
+			const double l = ReadingDb( rig, type, 0 ), r = ReadingDb( rig, type, 1 );
+			Check( std::fabs( l ) <= 0.05 && std::fabs( r + 10.0 ) <= 0.05,
+				   std::string( MeterName( type ) ) + ": left at Reference, right 10 dB under: " + F( l, 3 ) + " and " + F( r, 3 ) +
+					   " dB (want 0 and -10, +-0.05)" );
+		}
+		MeterRig mono( MeterType::Ppm, Both( left ), 60.0, kFeedRate, 1 );
+		mono.Run( 4.0 );
+		Check( std::fabs( ReadingDb( mono, MeterType::Ppm, 0 ) ) <= 0.05 && mono.Ch( 0 ).ppmDb == mono.Ch( 1 ).ppmDb,
+			   "a one-channel device: both meters read it, identically (" + F( mono.Ch( 0 ).ppmDb, 4 ) + " dB)" );
+	}
+
+	// ---- A4: every sample once. A steady reading does not depend on the frame
+	// rate or the sample rate, and a 2 ms click is caught wherever in a frame
+	// it lands -- and counted in one frame, not several.
+	std::printf( "  -- A4: every sample, once, at any frame rate\n" );
+	{
+		double lo = 1e9, hi = -1e9;
+		for( int rate : { 44100, 48000, 96000 } )
+			for( double fps : { 24.0, 30.0, 50.0, 60.0, 144.0 } )
+			{
+				MeterRig rig( MeterType::Vu, Both( Sine( 997.0, refAmp, rate ) ), fps, rate );
+				rig.Run( 4.0 );
+				const double db = ReadingDb( rig, MeterType::Vu );
+				lo = std::min( lo, db );
+				hi = std::max( hi, db );
+			}
+		Check( lo >= -0.05 && hi <= 0.05, "the VU on the sine at 44.1, 48 and 96 kHz, 24 to 144 fps: " + F( lo, 4 ) + " to " +
+											  F( hi, 4 ) + " dB (want 0, +-0.05)" );
+
+		// Clicks, 2 ms of 1 kHz at Reference (48 samples a cycle, so a sample
+		// sits within 0.02 dB of the crest), 0.7919 s apart so each lands
+		// somewhere else in its frame. The detector is handed the crest for
+		// the frame the click arrived in (two, if it straddles a boundary),
+		// so every click must read at least one frame's charge from rest,
+		// 1 - exp( -frame / rise ) of the crest, and never over the crest.
+		// A click that is missed reads only what the last one left: 5.6 dB
+		// down after 0.79 s of the standard's fall-back.
+		const double period = 0.7919, length = 0.002;
+		const int    clickCount = 10;
+		const Pair   clicks = [ = ]( long long k, double& l, double& r ) {
+            const double t = static_cast< double >( k ) / kFeedRate;
+            const double u = std::fmod( t, period );
+            l = r = ( t >= period && u < length ) ? refAmp * std::sin( 2.0 * kPi * 1000.0 * u ) : 0.0;
+		};
+		for( double fps : { 24.0, 30.0, 50.0, 60.0, 144.0 } )
+		{
+			MeterRig     rig( MeterType::Ppm, clicks, fps );
+			const double charge = 1.0 - std::exp( -( 1.0 / fps ) / standards::PpmRiseTau() );
+			const double wantDb = 20.0 * std::log10( charge );
+			std::vector< double > top( static_cast< size_t >( clickCount + 2 ), -400.0 );
+			const long long       frames = std::llround( ( clickCount + 1 ) * period * fps );
+			for( long long f = 0; f < frames; ++f )
+			{
+				rig.Frame();
+				// The click whose first sample has been fed: its reading is
+				// the most the PPM shows before the next one starts.
+				const double t = static_cast< double >( rig.n - 1 ) / kFeedRate;
+				const int    j = static_cast< int >( std::floor( t / period ) );
+				if( j >= 1 && j <= clickCount )
+					top[ static_cast< size_t >( j ) ] = std::max( top[ static_cast< size_t >( j ) ], rig.Ch( 0 ).ppmDb );
+			}
+			int    caught = 0;
+			double lowest = 0.0;
+			for( int j = 1; j <= clickCount; ++j )
+			{
+				const double db = top[ static_cast< size_t >( j ) ];
+				lowest          = std::min( lowest, db );
+				// 0.1 dB under: a frame is 33 or 34 engine steps at 144 fps.
+				caught += ( db >= wantDb - 0.1 && db <= 0.01 ) ? 1 : 0;
+			}
+			Check( caught == clickCount,
+				   "PPM at " + F( fps, 0 ) + " fps: " + std::to_string( caught ) + " of " + std::to_string( clickCount ) +
+					   " 2 ms clicks read between one frame's charge (" + F( wantDb, 2 ) + " dB) and the crest (lowest " +
+					   F( lowest, 2 ) + " dB)" );
+		}
+	}
+
+	// ---- A5: the rule about devices. Nothing at the defaults; a device that
+	// is chosen and not delivering rests the meters; None is the host path.
+	std::printf( "  -- A5: no device at the defaults, and no fallback from one that is down\n" );
+	{
+		const vfd::Input::Counters& calls = vfd::Input::Calls();
+		NeedlePlugin p;
+		p.SetFloatParameter( PT_TYPE, 1.0f );
+		WriteLevel( p, ReferenceDefault() );
+		const int e0 = calls.engines.load(), l0 = calls.lists.load(), s0 = calls.selects.load();
+		double    t  = 0.0;
+		for( int f = 0; f < 240; ++f )
+			p.AdvanceEngine( t += 1.0 / 60.0 );
+		Check( p.MeterFeed() == NeedlePlugin::Feed::HostFft && p.VfdInput().EngineForTest() == nullptr &&
+				   calls.engines.load() == e0 && calls.lists.load() == l0 && calls.selects.load() == s0 &&
+				   std::fabs( p.EngineState().Channel( 0 ).ppmDb ) <= 0.01,
+			   "Audio Input = None: the PPM reads the host's spectrum (" + F( p.EngineState().Channel( 0 ).ppmDb, 4 ) +
+				   " dB at Reference), and no Engine, list or select happened" );
+
+		// Rescan Inputs on a meter: the menu, and nothing else.
+		ParamEventStruct events[ PT_COUNT_ ];
+		p.ConsumeParamEvents( events, PT_COUNT_ );
+		p.SetFloatParameter( PT_RESCAN, 1.0f );
+		p.SetFloatParameter( PT_RESCAN, 0.0f );
+		bool           raised = false, named = false;
+		float          key    = 0.0f;
+		const FFUInt32 n      = p.ConsumeParamEvents( events, PT_COUNT_ );
+		for( FFUInt32 e = 0; e < n; ++e )
+			raised = raised || ( events[ e ].ParameterNumber == PT_INPUT && ( events[ e ].eventFlags & FF_EVENT_FLAG_ELEMENTS ) != 0 );
+		for( unsigned int e = 0; e < p.GetNumParamElements( PT_INPUT ); ++e )
+			if( std::string( p.GetParamElementName( PT_INPUT, e ) ) == "Test Mic" )
+			{
+				named = true;
+				key   = ElementValue( p, PT_INPUT, e );
+			}
+		Check( raised && named && key == earshot::deviceKey( "Test Mic" ) && calls.lists.load() == l0 + 1 &&
+				   calls.engines.load() == e0 && calls.selects.load() == s0 && p.VfdInput().EngineForTest() == nullptr,
+			   "Rescan Inputs on a meter lists the devices once and tells the host; no Engine, no select" );
+
+		// Choose the (scripted) device: the next frame opens it, and the PPM
+		// reads its 0.25 sine, 20 lg( 0.25 / Reference ) over 0.
+		p.SetFloatParameter( PT_INPUT, key );
+		const double want    = 20.0 * std::log10( 0.25 / refAmp );
+		bool         reading = false;
+		const auto   start   = std::chrono::steady_clock::now();
+		while( !reading && std::chrono::duration< double >( std::chrono::steady_clock::now() - start ).count() < 5.0 )
+		{
+			p.AdvanceEngine( t += 1.0 / 60.0 );
+			reading = p.MeterFeed() == NeedlePlugin::Feed::Device && std::fabs( p.EngineState().Channel( 0 ).ppmDb - want ) <= 0.1;
+			std::this_thread::sleep_for( std::chrono::milliseconds( 4 ) );
+		}
+		Check( reading && calls.engines.load() == e0 + 1 && calls.selects.load() == s0 + 1,
+			   "Audio Input = Test Mic on the PPM: one Engine, one select, and the PPM reads the device (" +
+				   F( p.EngineState().Channel( 0 ).ppmDb, 3 ) + " dB, want " + F( want, 3 ) + " +-0.1), not the host's 0" );
+
+		// Back to None: closed at once, and the host's spectrum again.
+		p.SetFloatParameter( PT_INPUT, 0.0f );
+		bool       closed = false;
+		const auto start2 = std::chrono::steady_clock::now();
+		while( !closed && std::chrono::duration< double >( std::chrono::steady_clock::now() - start2 ).count() < 5.0 )
+		{
+			p.AdvanceEngine( t += 1.0 / 60.0 );
+			closed = p.VfdInput().EngineForTest()->captureState() == earshot::CaptureState::Closed;
+			std::this_thread::sleep_for( std::chrono::milliseconds( 4 ) );
+		}
+		for( int f = 0; f < 600; ++f )
+			p.AdvanceEngine( t += 1.0 / 60.0 );
+		Check( closed && p.MeterFeed() == NeedlePlugin::Feed::HostFft && std::fabs( p.EngineState().Channel( 0 ).ppmDb ) <= 0.05,
+			   "back to None: the device closes and the PPM is back on the host's spectrum (" +
+				   F( p.EngineState().Channel( 0 ).ppmDb, 3 ) + " dB)" );
+	}
+	{
+		// A device that is chosen and never delivers (refused here, as a
+		// missing or failed one is): the meters rest, though the host's
+		// spectrum is loud.
+		setenv( "NEEDLE_NO_DEVICES", "1", 1 );
+		NeedlePlugin p;
+		p.SetFloatParameter( PT_TYPE, 1.0f );
+		p.SetFloatParameter( PT_INPUT, earshot::deviceKey( "Test Mic" ) );
+		WriteLevel( p, ReferenceDefault() + 6.0 );
+		double t = 0.0;
+		for( int f = 0; f < 240; ++f )
+			p.AdvanceEngine( t += 1.0 / 60.0 );
+		unsetenv( "NEEDLE_NO_DEVICES" );
+		const ChannelState& c = p.EngineState().Channel( 0 );
+		Check( p.MeterFeed() == NeedlePlugin::Feed::Down && c.deflection == 0.0 && c.litSegments == 0,
+			   "a chosen device that does not deliver, with the host's bins 6 dB over Reference: the PPM rests (deflection " +
+				   F( c.deflection, 4 ) + "), it does not swap to the host's spectrum" );
+	}
+	return Done( before );
+}
+
 
 //---------------------------------------------------------------------------
 // --negative: every planted bug must make its check fail.

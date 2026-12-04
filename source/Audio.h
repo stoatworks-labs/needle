@@ -1,89 +1,84 @@
 #pragma once
 
 /**
-	The one number this plugin gets from the host, and everything that is not
-	known about it.
+	The host's spectrum: the level the meters read when Audio Input is None,
+	what was assumed about it, and what a measurement has since said.
 
-	## What comes in
+	## Two inputs
 
-	Resolume fills an `FF_USAGE_FFT` buffer parameter: **64 float bins, once per
-	rendered frame**. That is the entire audio surface FFGL 2.1 offers a plugin.
-	There is no RMS parameter, no peak parameter and no sample stream; a plugin
-	that wants a level has to make one out of the spectrum.
+	  * **Audio Input = None (the default): Resolume's `FF_USAGE_FFT` buffer**,
+	    64 float bins, once per rendered frame. That is the entire audio surface
+	    FFGL 2.1 offers a plugin -- no RMS parameter, no peak parameter, no
+	    sample stream -- so a level has to be made out of a spectrum. This file
+	    is that path.
+	  * **Audio Input = a capture device: the samples themselves**, through
+	    earshot (`vfd::Input`, `vfd::MeterLevels` in Vfd.h). A level that is a
+	    level: a rectified average for the VU and the eye, a sample peak for
+	    the PPM and the bargraph, left and right for a Stereo Pair. Nothing
+	    below applies to it. It is opt-in because it opens an audio device.
 
-	## What is assumed, said outright
-
-	Three things about that buffer are genuinely unknown here, and the fleet has
-	been carrying all three as silent assumptions:
-
-	1. **What the bin values are.** Magnitude, or power? Different repos in this
-	   fleet assume different things -- regauss takes their square root before
-	   using them, spasis does not -- and nobody has measured it. Here it is a
-	   control, `Bin Law`, because a meter's whole job is to be right about
-	   level and a factor-of-two error in decibels is not something to bury.
-	2. **What full scale is.** Whether a full-scale sine produces a bin of 1.0
-	   depends on the host's window, its normalisation and its own headroom.
-	   Nothing here can discover that, so `Reference Level` names the dBFS the
-	   meter calls zero and `Sensitivity` trims it, and the README says the
-	   calibration is nominal. What CAN be chosen is which footing the level
-	   stands on, and after v0.1.1 it is Resolume's own -- see "The level"
-	   below.
-	3. **Where the bins sit in frequency.** The fleet assumes they are linear
-	   from 0 to Nyquist. That assumption has never been tested either -- **and
-	   this plugin does not need it to be true.**
-
-	Point 3 is the one worth dwelling on. The level below is taken over **all
-	64 bins**, which by Parseval's theorem is the signal's power however the
-	bins are laid out in frequency: reorder them, warp them, space them
-	logarithmically, and the sum is unchanged. The bin-to-frequency mapping
-	would only matter to something that weighted bins differently from one
-	another -- a band split, an onset detector, a spectrum display -- and there
-	is none of that here. So the fleet's untested assumption is one this plugin
-	is structurally immune to, which is a better answer than testing it would
-	have been.
-
-	## The level: an RMS over the bins, Resolume's footing
+	## The level on the host path: an RMS over the bins
 
 	The level is the **root mean square over the bins** -- `sqrt( sum b^2 / n )`
 	-- which is exactly what the FFGL SDK's own `ffglqs::Audio::Update` calls the
 	"global volume ... between 0.0 and 1.0" (external/ffgl/source/lib/
-	ffglquickstart/FFGLAudio.cpp). Dividing by a constant does not touch the
-	Parseval argument above: the result still cannot depend on where the bins
-	sit in frequency. It only decides where 1.0 is: every bin at 1.0 reads
-	0 dBFS, and one bin of 1.0 on its own reads 20.log10(1/8) = -18.06 dBFS.
+	ffglquickstart/FFGLAudio.cpp). Every bin at 1.0 reads 0 dBFS, and one bin of
+	1.0 on its own reads 20.log10(1/8) = -18.06 dBFS. `ndtest --defaults` holds
+	the law to `ffglqs::Audio` itself, so the two cannot drift apart.
 
-	v0.1.0 and v0.1.1 took the root of the plain SUM, which is the same number
-	18.06 dB higher (the 8 is the root of 64), on the assumption that a
-	full-scale sine sums to 1.0 across the spectrum. The first report from a
-	real Resolume rig (needle#1, 2026-10-09) said the opposite: the needle sat
-	off the end of the scale until Reference Level was at its 0 dBFS stop,
-	which is the default plus the same 18 dB. So the SDK's footing is taken, and
-	the shipped -18 dBFS Reference puts programme at an SDK volume of -18 dB on
-	0 VU. That is a better-grounded guess, not a measurement: nobody has yet
-	logged what Resolume puts in the bins for a known tone. `ndtest --defaults`
-	holds the law to `ffglqs::Audio` itself, so the two cannot drift apart.
+	v0.1.0 and v0.1.1 took the root of the plain SUM, the same number 18.06 dB
+	higher (the 8 is the root of 64). The first report from a real Resolume rig
+	(needle#1, 2026-10-09) pinned the needle until Reference Level was at its
+	0 dBFS stop, so the SDK's footing was taken instead.
 
-	## What this is NOT
+	## What was assumed, and what Resolume's bins turned out to be
+
+	This file used to say three things were unknown -- whether a bin is a
+	magnitude or a power, where full scale is, and where the bins sit in
+	frequency -- and that the level was immune to the third "by Parseval": a sum
+	of squares over every bin is the signal's power however the bins are laid
+	out. That argument needs the bins to be an orthonormal transform of the
+	block. **They are not.** earshot's hostprobe measured Arena 7.29.0 on
+	2026-11-19 (earshot's AGENTS.md, "Resolume's 64 bins, measured"):
+
+	  * 64 linear bins of 375 Hz, 0-24 kHz at the engine's 48 kHz;
+	  * **magnitudes**, linear in amplitude (so Bin Law's default is the right
+	    one for Resolume), of the mono sum (L + R) / 2;
+	  * a sine of amplitude A reads 0.25-0.263 A in its one bin;
+	  * each bin fits the SUM OF THE MAGNITUDES of 16 fine bins of a
+	    2048-point Hann FFT (inferred from how a tone on a boundary splits);
+	  * a new spectrum about every 43 ms, held in between.
+
+	What that does to `sqrt( sum b^2 / 64 )`:
+
+	  * **A tone reads 29.7 dB low.** A full-scale 1 kHz sine is one bin of
+	    0.2627: 20.log10( 0.2627 / 8 ) = -29.67 dBFS. That is the v0.2.0
+	    session's "the VU near -20 at the defaults", and it is a fixed offset:
+	    Reference Level and Sensitivity take it out.
+	  * **Noise reads about 6.4 dB higher than a tone of the same RMS.** Summing
+	    magnitudes inside a bin adds a tone's one line once and a noise's
+	    sixteen incoherent lines sixteen times over; computed from the inferred
+	    grouping (white +6.4, pink +6.5), not measured. No one setting of
+	    Reference Level can be right for both, so on this path the calibration
+	    depends on the programme. That is the limit of the host path, and the
+	    reason the device path exists.
+
+	## What the host path is NOT
 
 	It is **not a sample-peak detector**, and it cannot be. A magnitude spectrum
 	has no phase, so the time-domain peak inside the block is not recoverable
-	from it: the same 64 magnitudes describe a waveform that peaks at the sum of
-	them and one that peaks at their RMS, and there is no way to tell which
-	arrived. So the PPM and the bargraph here are driven by a block RMS.
+	from it. On this path the PPM and the bargraph are driven by a block RMS:
 
-	Concretely, against a real PPM:
-
-	  * on a sine they differ by the crest factor of a sine, 3.01 dB;
+	  * on a sine they differ from a real PPM by the crest factor of a sine,
+	    3.01 dB;
 	  * on anything with a higher crest factor -- percussion, speech, anything
 	    clipped -- this under-reads by that material's crest factor;
-	  * a transient shorter than one video frame is invisible to it entirely,
-	    because there is one spectrum per frame and 5 ms of a 16.7 ms frame is
-	    already averaged into it before the plugin sees anything.
+	  * a transient shorter than Resolume's 43 ms block is already averaged
+	    into it before the plugin sees anything.
 
-	The **ballistics** are the standard's, exactly, and that is what the harness
-	checks. The **detector** is not, and that is why nothing in the harness
-	claims it is. A real peak would need a real audio device; spasis already has
-	that code and taking it is a v0.2 job, not a v0.1 one.
+	The **ballistics** are the standard's, exactly, on either input, and that
+	is what the harness checks. The **detector** on this path is not. On a
+	capture device it is a real one, with its own stated limit (Vfd.h).
 */
 namespace needle::audio
 {

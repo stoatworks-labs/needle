@@ -43,7 +43,7 @@ first match. `ndtest --names` fails on a duplicate for that reason.
 sweeping them opens one tab per press. `ndtest --list` marks them, and marks the
 audio buffer, which is the host's to write and not the operator's.
 
-**Never sweep the VFD's device controls.** Audio Input's values are device keys
+**Never sweep the device controls.** Audio Input's values are device keys
 and Rescan Inputs lists the machine's devices: sweeping either would open or
 enumerate real audio hardware, and nothing may do that unless a user picks a
 device. `ndtest --list` marks them `device`; `ndtest --devices` covers both on a

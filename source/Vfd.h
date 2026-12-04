@@ -21,14 +21,17 @@ class CaptureBackend;
 
 /**
 	The VFD spectrum analyser: Type = VFD. Everything here is the fifth
-	instrument and nothing else; the four meters never reach this file.
+	instrument, plus the one thing the four meters share with it: `Input`,
+	the capture device, which a meter reads when Audio Input names one.
 
 	Three parts, each testable without a host, two of them without GL:
 
 	  `Input`    the only code in needle that calls earshot. It owns the
 	             Engine, the device menu and the lamp, and it counts every
-	             call that can start CoreAudio, because the rule is that VFD
-	             off never starts it -- not even to list devices.
+	             call that can start CoreAudio, because the rule is that a
+	             meter on Audio Input = None never starts it -- not even to
+	             list devices. It also turns a device's samples into the two
+	             detectors the meters read (`MeterLevels`).
 	  `Display`  earshot's third-octave levels into columns: octaves summed
 	             from thirds, segments at 3 dB, the peak hold and its fall in
 	             audio time.
@@ -108,6 +111,10 @@ struct Negatives
 	bool resetOnResize = false;///< R1: the hold forgotten when the raster changes
 	bool showAllOnVfd  = false;///< V1: every control shown on the VFD
 	bool menuByIndex   = false;///< D1: device elements valued by position
+	bool meterRms      = false;///< A1: the VU's detector as RMS, not a rectified average
+	bool meterLeftOnly = false;///< A2: the left channel handed to both meters
+	bool meterHostDown = false;///< A3: a chosen device that is down falls back to the host's FFT
+	bool meterWindow   = false;///< A4: the newest 1024 samples each frame, not the ones that arrived
 };
 Negatives& Neg();
 
@@ -170,6 +177,34 @@ enum class Lamp : int
 	RedBlink, ///< chosen but missing, or the backend refused it
 };
 
+/**
+	What the four meters take from a capture device, per channel, as amplitudes
+	where 1.0 is a full-scale sine.
+
+	Two detectors, because the instruments have two:
+
+	  `average`  the full-wave rectified mean, times pi/2 so a sine reads its
+	             own amplitude. A VU is exactly this: a copper-oxide rectifier
+	             into a moving coil (ANSI C16.5 calibrates it on a sine). It
+	             is NOT an RMS: Gaussian noise reads 1.05 dB under a sine of
+	             the same RMS (20 log10( sqrt(pi) / 2 )), as on the real meter.
+	             The VU and the magic eye read it.
+	  `peak`     the largest |sample|. The PPM and the bargraph read it, and
+	             their detector's own rise and fall-back follow.
+
+	Both are taken over **the samples that arrived since the last call, each
+	exactly once** (earshot's audio clock says how many), so a click cannot be
+	missed between frames or counted in two, and the mean of the averages is
+	the average. What that costs: an event shorter than a frame is held for
+	the frame, so an isolated burst a few milliseconds long reads higher on the
+	PPM than IEC 60268-10's burst table says. Steady programme does not care.
+*/
+struct MeterLevels
+{
+	double average[ 2 ] = { 0.0, 0.0 };
+	double peak[ 2 ]    = { 0.0, 0.0 };
+};
+
 struct Slot
 {
 	std::string label;///< what the menu shows
@@ -206,16 +241,28 @@ public:
 	int ListCount() const { return listCount; }
 
 	/// The Audio Input value the host stored. Remembered; acted on only while
-	/// the VFD is being drawn, and only when it changes.
+	/// something reads the input (`Activate`), and only when it changes.
 	void Want( float key );
-	/// The first VFD frame (and every one after: cheap when nothing changed):
-	/// build the Engine, list the devices once, apply the wanted device.
+	/// Has the operator named a device (anything but None), or has the harness
+	/// fed samples? Only then does a meter read the input rather than the
+	/// host's FFT.
+	bool Chosen() const { return wanted != 0.0f || fed; }
+	/// A frame that reads the input -- every VFD frame, and a meter's when a
+	/// device is chosen (cheap when nothing changed): build the Engine, list
+	/// the devices once, apply the wanted device.
 	void Activate();
-	/// Type left VFD: close any open device. Coming back reopens it.
+	/// Nothing reads the input any more (a meter on None): close any open
+	/// device. `Activate` reopens it.
 	void Deactivate();
-	/// Rescan Inputs: list again and ask for the wanted device again. Does
-	/// nothing (and touches nothing) unless active. Returns whether it listed.
+	/// Rescan Inputs: list again, and while active ask for the wanted device
+	/// again. Off the VFD with no device chosen it only lists -- the operator
+	/// asked for the menu -- and builds no Engine. Returns whether it listed.
 	bool Rescan();
+
+	/// The meters' two detectors over the audio since the last call. False
+	/// (and zeros) when no device is delivering: the meters then rest; they
+	/// do not fall back to the host's FFT, whose level law is a different one.
+	bool Levels( MeterLevels& out );
 
 	/// Run earshot for this frame. Null when there is no Engine.
 	const earshot::Frame* Update( double hostSeconds, const float* fft, int fftCount );
@@ -239,7 +286,15 @@ private:
 	bool   active       = false;
 	bool   listed       = false;
 	bool   lastFromDevice = false;
+	bool   fed          = false;///< the harness called FeedBegin
 	int    listCount    = 0;
+
+	// Levels(): where the audio clock had got to, and what was read there.
+	bool        levelsStarted = false;
+	uint32_t    levelsGen     = 0;
+	long long   levelsAt      = 0;///< samples of this stream already counted
+	MeterLevels held;
+	std::vector< float > peekL, peekR;
 };
 
 // ---------------------------------------------------------------------------

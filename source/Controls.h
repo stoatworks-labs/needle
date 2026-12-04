@@ -63,9 +63,12 @@
 	only shows them there (`NeedlePlugin::ApplyVisibility`): Rise and Fall with
 	Standard off, Overshoot with Standard off on the VU and the eye, Peak Hold
 	and Hold Decay on the bargraph and the VFD, Persistence on the magic eye.
-	The VFD's six (ids 37-42) show only on the VFD, and on the VFD the meters'
-	Count, Bin Law, ballistics and Look group are hidden: it reads none of
-	them. A hidden control keeps its value and is still read the moment it
+	Of the six after About (ids 37-42), Bands, Multiplex Rate, Shutter and
+	Status Lamp show only on the VFD; Audio Input and Rescan Inputs always
+	show, because every Type reads the device. On the VFD the meters' Count,
+	Bin Law, ballistics and Look group are hidden: it reads none of them. On a
+	meter Bin Law is hidden while Audio Input names a device: it describes the
+	host's spectrum, which is then not read. A hidden control keeps its value and is still read the moment it
 	shows again; one set while hidden is read when it shows (`--visible`).
 
 	## Names
@@ -142,8 +145,8 @@ enum ParamId : FFUInt32
 	PT_BANDS,      ///< 31 Thirds / 10 Octaves
 	PT_MULTIPLEX,  ///< the grid scan rate, Hz
 	PT_SHUTTER,    ///< 0: the eye; otherwise a camera's exposure
-	PT_INPUT,      ///< earshot capture device; values are earshot::deviceKey
-	PT_RESCAN,     ///< event: enumerate the devices again (VFD only)
+	PT_INPUT,      ///< earshot capture device, for every Type; values are earshot::deviceKey
+	PT_RESCAN,     ///< event: enumerate the devices again
 	PT_STATUS_LAMP,///< Off / On: woofer's lamp, drawn on the glass
 
 	PT_COUNT_

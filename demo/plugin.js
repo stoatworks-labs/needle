@@ -50,9 +50,13 @@
  * the port. (Until needle#1 the law was the root of the SUM, 18 dB higher; a
  * tone's bin here is written eight times — the root of 64 — larger to match.)
  *
- * **It is not the host's FFT.** Resolume's window, normalisation, headroom and
- * whether a bin is a magnitude or a power are unknown — `AGENTS.md` lists them as
- * open questions, which is why Bin Law, Reference Level and Sensitivity exist.
+ * **It is not the host's FFT.** Resolume's bins have since been measured
+ * (`source/Audio.h`: magnitudes, 375 Hz each, a sine of amplitude A reading
+ * about A/4 in one bin), and they are not what this page writes: the page
+ * writes the plugin's own footing, a level as every bin at that level. In
+ * Resolume the same law reads a tone about 30 dB low and noise 6 dB over a
+ * tone, which is why Reference Level and Sensitivity exist — and why the
+ * plugin's meters can read a capture device instead (Audio Input, not here).
  * The page writes MAGNITUDES, so Bin Law on Magnitude reads the test signal at
  * exactly the level it was generated at, and Power shows what the other
  * assumption does to the same numbers. A test level quoted in dBFS here means
@@ -66,8 +70,8 @@
  * **The Audio buffer parameter and the About block are absent from the panel.**
  * The buffer is written by a host, never by an operator; its stand-in here is
  * the test signal. The About block is a text line and four link buttons so a
- * host has somewhere to put them; a web page has links of its own. So are the
- * VFD's Audio Input and Rescan Inputs, which reach audio devices (below). Every
+ * host has somewhere to put them; a web page has links of its own. So are
+ * Audio Input and Rescan Inputs, which reach audio devices (below). Every
  * other parameter — 35 of them — is here, with the constructor's names, groups,
  * types, element lists and defaults, in `Controls.h` order, and `vfd.js` holds
  * the panel to the compiled constructor at start-up (`checkPanel`). Needle declares no
@@ -1713,7 +1717,7 @@ const PARAMS = [
     hint: `Input trim, ±12 dB, because the absolute calibration of a host’s spectrum is not known. On the VFD it trims every column. ${NOT_AUDIO}`,
   }),
   opt('binLaw', 'Bin Law', ['Magnitude', 'Power'], 0, 'Meter',
-    'Whether a host bin is a magnitude or a power — genuinely unknown for Resolume, so it is a switch. This page writes its test spectrum as MAGNITUDES, so Magnitude reads the signal at the level it was generated at and Power shows what the other assumption does to the same numbers. Not read on the VFD, which reads earshot’s thirds, never the 64 bins.'),
+    'Whether a host bin is a magnitude or a power. Resolume’s are magnitudes (measured on Arena 7.29), the default; Power is for a host that sends power. Resolume hides it while Audio Input names a device, which has no bins. This page writes its test spectrum as MAGNITUDES, so Magnitude reads the signal at the level it was generated at and Power shows what the other assumption does to the same numbers. Not read on the VFD, which reads earshot’s thirds, never the 64 bins.'),
 
   // -- Ballistics ---------------------------------------------------------
   bool('standard', 'Standard', 1, 'Ballistics',
@@ -1777,9 +1781,9 @@ const PARAMS = [
   colour('backB', 'Back Blue', 0.05, 'Layout'),
   std('mix', 'Mix', 1.0, 'Layout', 'Overall opacity of the output.'),
 
-  // -- VFD (after About in the plugin: ids are never renumbered) ------------
-  // Audio Input and Rescan Inputs sit between Shutter and Status Lamp in the
-  // plugin and are left off this panel: both reach real audio devices.
+  // -- VFD, then Input (after About in the plugin: ids are never renumbered) -
+  // Audio Input and Rescan Inputs head the plugin's Input group, before Status
+  // Lamp, and are left off this panel: both reach real audio devices.
   opt('bands', 'Bands', ['31 Thirds', '10 Octaves'], 0, 'VFD',
     'VFD only. 31 Thirds: the IEC 61260 base-ten third-octave bands, 20 Hz to 20 kHz — earshot’s bank, Butterworth band-passes with Fast (125 ms) weighting. 10 Octaves: 31.5 Hz to 16 kHz, each the power sum of its three thirds.'),
   std('multiplex', 'Multiplex Rate', kMultiplexDefault, 'VFD', {
@@ -1790,7 +1794,7 @@ const PARAMS = [
     display: (v) => vfdUnits('Shutter', v, (s) => (s <= 0 ? 'eye' : `1/${Math.round(1 / s)} s`)),
     hint: 'VFD only. 0 is the eye. Above it, a rolling-shutter camera with a 16 ms readout, 1/24 s to 1/8000 s: each row of the picture catches its own slice of the scan, so a short exposure shows dark bands across the bars that move with Multiplex Rate. Those bands are the plugin’s own camera model, computed in its shader, not added by this page. Photosensitivity: above 0 the scan beats against the frame rate and a dark band rolls through the display, measured at up to 30 flashes a second in part of the frame, far over the three a second broadcast guidance allows. Leave it at 0 if flashing could affect you or your audience.',
   }),
-  opt('statusLamp', 'Status Lamp', ['Off', 'On'], 1, 'VFD',
+  opt('statusLamp', 'Status Lamp', ['Off', 'On'], 1, 'Input',
     'VFD only. A lamp on the glass. Green: a device delivers — here earshot’s feed(), the path the test signal takes. Steady red: the input is open and bit-exactly silent (the Silence signal, after 3 s). Amber: no device, and the display dark. Blinking red, a device missing or refused, cannot happen on this page, which never chooses one.'),
 ];
 
@@ -1900,7 +1904,7 @@ const mounted = mountDemo({
   differences: [
     // -- the four meters -------------------------------------------------------
     'There is no audio. For the four meters the plugin reads one thing from its host — Resolume’s 64-bin FFT buffer, once per frame — and a browser has no Resolume. This page does not ask for a microphone. Instead a generated test signal (a 0 VU step, a −20 dB step, a steady alignment tone, 5 ms bursts, a ladder of burst lengths, pink noise, a pink-noise ramp, silence) is integrated over each frame’s interval and written into 64 bins by this page, and the plugin’s own level law runs on those bins.',
-    'It is not the host’s FFT. Resolume’s window, normalisation, headroom, bin layout and whether a bin is a magnitude or a power are all unknown — which is why the plugin has Bin Law, Reference Level and Sensitivity. The page writes magnitudes (a tone into one bin, pink noise as 1/f with a per-bin exponential scatter), so Bin Law on Magnitude reads each test level exactly and Power shows the other assumption. A test level in dBFS means what the plugin’s level law reads: RMS, 1.0 as full scale.',
+    'It is not the host’s FFT. Resolume’s bins have been measured since (Arena 7.29: magnitudes, 375 Hz each, a sine of amplitude A reading about A/4 in its one bin), and on them the plugin’s level law reads a tone about 30 dB low and noise about 6 dB over a tone of the same level — which is why the plugin has Reference Level and Sensitivity, and why its meters can read an audio input directly instead (Audio Input: a rectified average for the VU and the eye, a sample peak for the PPM and the bargraph, left and right for a Stereo Pair). That path opens an audio device, so it is not on this page. The page writes magnitudes (a tone into one bin, pink noise as 1/f with a per-bin exponential scatter), so Bin Law on Magnitude reads each test level exactly and Power shows the other assumption. A test level in dBFS means what the plugin’s level law reads: RMS, 1.0 as full scale.',
     'For the four meters the whole CPU half is a JavaScript port, and nothing checks it but a reader: the solved constants (ζ from the overshoot in closed form, ωn by bisection on the exact step response, the PPM’s two time constants), the RK4 movement with dry friction, the quasi-peak follower, the hold bar, the magic eye’s warm-up and persistence, the 4800 Hz engine with frame-one priming and the 0.25 s stall clamp, Resolve for Standard and Free, the scale maps, the LM3915 law, the Controls.h conversions, BuildFrame’s geometry and the 5×7 font. The shaders are the plugin’s, unedited; demo/tools/check_shaders.py fails the repository’s verify script if a character drifts.',
     'For the four meters the clock is the browser’s frame clock in seconds. The plugin’s Clock, which works out what unit a host’s SetTime is in, is not ported, because there is no unit to discover here. Restart sends the clock backwards, which the engine treats as a loop point and advances nothing — the meters carry on from where they were, as the plugin’s would.',
 
@@ -1915,8 +1919,8 @@ const mounted = mountDemo({
     'WebAssembly is not the Mac’s arm64. It has no fused multiply-add, and its sin, cos, exp, log10 and pow are musl’s, not Apple’s, so earshot’s filters and the test signals can differ from the plugin built for a Mac in the last digits. What reaches the GPU is the plugin’s own picture of the display, as float, rasterised by this browser’s GPU. demo/tools/crosscheck.py compares this page’s pictures with ndtest’s on a Mac; demo/README.md has the numbers.',
 
     // -- both ------------------------------------------------------------------
-    'Three of the plugin’s controls and its About block are absent from the panel: the Audio buffer, which a host writes and no operator sets (the meters’ test signal stands in for it), and the VFD’s Audio Input and Rescan Inputs (above). The About block’s text line and four link buttons exist so a host has somewhere to put links a web page already has. The other 35 parameters are all here, in the plugin’s order. At start-up the page reads the compiled plugin’s own declarations and logs an error to the console for any name, group, type, element list or default on this panel that differs from them.',
-    'Resolume shows only the controls the current Type reads (the plugin’s ApplyVisibility): on the VFD it hides Count, Bin Law, the ballistics but Peak Hold and Hold Decay, and every Look control; on a meter it hides the VFD group. The kit’s panel cannot hide a control, so all 35 are always here, and each hint says which Types read it.',
+    'Three of the plugin’s controls and its About block are absent from the panel: the Audio buffer, which a host writes and no operator sets (the meters’ test signal stands in for it), and Audio Input and Rescan Inputs (above; in the plugin every Type reads them). The About block’s text line and four link buttons exist so a host has somewhere to put links a web page already has. The other 35 parameters are all here, in the plugin’s order. At start-up the page reads the compiled plugin’s own declarations and logs an error to the console for any name, group, type, element list or default on this panel that differs from them.',
+    'Resolume shows only the controls the current Type reads (the plugin’s ApplyVisibility): on the VFD it hides Count, Bin Law, the ballistics but Peak Hold and Hold Decay, and every Look control; on a meter it hides Bands, Multiplex Rate, Shutter and Status Lamp, and Bin Law too while Audio Input names a device. The kit’s panel cannot hide a control, so all 35 are always here, and each hint says which Types read it.',
     'The photosensitivity warning at the top, the caution line under the picture while the VFD is shown, and the rule that a link opening on the VFD with Shutter above 0 opens paused are the page’s, not the plugin’s; in embed mode (?embed=1, the output as a video source, with no Play button to press) neither the warning nor that rule applies. No default was changed for them. The flash figures are the release’s measurement of the plugin’s own output in its test harness, not of this page.',
     'There is no clip and no "use my own file". Needle is a source with zero inputs; the kit offers both controls to every demo and this page removes them rather than leaving them present and inert.',
     'Nothing here is measured. The 300 ms to 99 %, the 1.25 % overshoot, the 20 dB in 2.8 s, the 3 dB ladder, the eye shutting at the overload, frame-one priming and frame-rate independence are all checked by ndtest in the repository, with no GL context at all, and the VFD’s bands, segments, dots, lamp and scan by its VFD checks on the same compiled C++. That harness, not this page, is the reason to believe the instruments.',
@@ -2031,7 +2035,7 @@ if (mounted) {
   // The kit's note says every declared parameter is here; three are not.
   const note = document.querySelector('.inspector__note');
   if (note) {
-    note.textContent += ' Left out here: the Audio buffer (Resolume’s FFT, which a host writes; the test signal under the picture stands in for it), the VFD’s Audio Input and Rescan Inputs (this page never lists or opens an audio device) and the About block.';
+    note.textContent += ' Left out here: the Audio buffer (Resolume’s FFT, which a host writes; the test signal under the picture stands in for it), Audio Input and Rescan Inputs (this page never lists or opens an audio device) and the About block.';
   }
 
   // The panel above is written by hand; the plugin compiled below is the

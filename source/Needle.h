@@ -76,6 +76,15 @@ public:
 	/// does. Public so the harness can confirm what it injected arrived.
 	float InputLevel() const;
 
+	/// Where the meters' level came from on the last `AdvanceEngine`.
+	enum class Feed : int
+	{
+		HostFft,///< Audio Input = None: the host's spectrum, under Bin Law
+		Device, ///< a capture device is delivering: `vfd::MeterLevels`
+		Down,   ///< a device is chosen and is not delivering: the meters rest
+	};
+	Feed MeterFeed() const { return mFeed; }
+
 	/// Advance the engine one host frame. `ProcessOpenGL` calls this; the
 	/// harness calls it directly when it wants no GL involved.
 	void AdvanceEngine( double hostSeconds );
@@ -116,8 +125,9 @@ public:
 	vfd::DisplaySettings VfdSettings() const;
 	/// One VFD frame without GL: earshot run (the first call builds its
 	/// Engine and lists the devices), the display advanced. `ProcessOpenGL`
-	/// calls it on VFD frames only; nothing else does, so VFD off never
-	/// reaches earshot.
+	/// calls it on VFD frames only. The one other caller of earshot is
+	/// `AdvanceEngine`, and only when Audio Input names a device: a meter on
+	/// None never reaches it.
 	void AdvanceVfd( double hostSeconds );
 	/// The VFD picture the next frame would draw, without a context.
 	vfd::Picture BuildVfdPicture( int width, int height ) const;
@@ -126,6 +136,8 @@ public:
 
 private:
 	int OptionIndex( unsigned int param, int count ) const;
+	int ReadBins( float* bins ) const;
+	Feed mFeed = Feed::HostFft;
 
 	float mParams[ PT_COUNT_ ] = {};
 

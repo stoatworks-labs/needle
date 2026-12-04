@@ -42,7 +42,10 @@ mappings or a tolerance in the harness.
     level law is the FFGL SDK's `ffglqs::Audio` volume, and an SDK volume of −18 dB reads 0 VU
   - `./build/ndtest --free` — Free as trajectories: Overshoot exact for the faster direction and
     a bound for the slower, Rise and Fall exact, no coasting past the programme. Fails on v0.1.1
-  - `./build/ndtest --visible` — the inspector hides what Type and Standard cannot reach
+  - `./build/ndtest --visible` — the inspector hides what Type, Standard and Audio Input cannot reach
+  - `./build/ndtest --input` — the four meters on a capture device (earshot's `feed()`): a sine at
+    Reference reads 0, noise reads 1.05 dB under it on the VU, left and right are two channels,
+    every sample counted once at 24–144 fps, nothing opened at the defaults
   - `./build/ndtest --names` — no name over 16 characters, none duplicated
   - `./build/ndtest --hostclock` — Resolume's clock (milliseconds from 88,113,550, each instant
     drawn once and three times, the unit left to the plugin): no frame jumps, and the VU, PPM and
@@ -64,7 +67,8 @@ mappings or a tolerance in the harness.
   - pictures, at 1280x720 and 320x180: `--skirt`, `--octaves`, `--multiplex`, `--clock`,
     `--filament`, `--phosphor`, `--geometry`, `--resize`, `--devices`. Prefix
     `NDTEST_RENDERER=software` for Apple's software renderer; verify.sh runs both
-  - `--coreaudio` — the REAL backend: with the VFD off, no Engine, no device list, no select
+  - `--coreaudio` — the REAL backend: a meter on Audio Input = None builds no Engine, lists no
+    devices, selects none (it never sets Audio Input or presses Rescan: those now reach CoreAudio)
   - `--negative` — every planted bug (`NDTEST_NEGATIVE=<name>`) makes its check fail
   - `tools/mutate.sh` — one-character GLSL mutants of `source/VfdShaders.cpp`, each
     against the check that must catch it (not in verify.sh: a few minutes)
@@ -84,6 +88,15 @@ mappings or a tolerance in the harness.
 - **The textbook `ts ≈ 4/(ζωn)` is the wrong question.** It is when the
   *envelope* enters a 2 % band. Here it says 364 ms where the true first crossing
   of 99 % is 300 ms.
+- **Two inputs (v0.3.0).** Audio Input = None reads Resolume's 64 bins (next note). A device
+  makes the four meters read its samples through `vfd::Input::Levels`: rectified average × π/2 for
+  the VU and eye (a VU is a rectifier; noise reads −1.05 dB, do not make it RMS), sample peak for
+  the PPM and bargraph, over the samples that arrived since the last frame, each once. A chosen
+  device that is down rests the meters; it never falls back to the host's FFT. The engine is
+  untouched (one amplitude per channel per frame). Never run with a real device. `--input`.
+- **Resolume's bins are measured** (earshot's AGENTS.md): magnitudes, 375 Hz each, a sine of
+  amplitude A reads ~A/4 in one bin, each bin a sum of magnitudes. So on None a tone reads 29.7 dB
+  low and noise ~6.4 dB over a tone; the old "immune by Parseval" claim was wrong (Audio.h).
 - **The level is the RMS over the 64 bins, `sqrt( Σ b² / 64 )`** — the FFGL SDK's own volume.
   v0.1.1 took the root of the SUM, 18.06 dB hot, and pinned on a real rig (needle#1). The harness
   writes `--level` as every bin at that level, so `--level -18` is still 0 on every scale.
@@ -92,13 +105,16 @@ mappings or a tolerance in the harness.
   overshooting pointer the fall's weak spring and it coasted (11.6 % at the defaults).
 - **The VU has stops** at −0.02 and 1.035 (`kDialStopLow/High`), the drawing's old clamp.
 - **Hidden is not dead.** `ApplyVisibility` hides Rise/Fall (Standard on), Overshoot (Standard on,
-  or PPM/Bargraph), Peak Hold/Hold Decay (not Bargraph or VFD), Persistence (not Eye), the six VFD
-  controls (not VFD) and, on the VFD, Count, Bin Law, the ballistics and the Look group. Never hide
+  or PPM/Bargraph), Peak Hold/Hold Decay (not Bargraph or VFD), Persistence (not Eye), Bands,
+  Multiplex Rate, Shutter and Status Lamp (not VFD), Bin Law (a device chosen) and, on the VFD,
+  Count, Bin Law, the ballistics and the Look group. Audio Input and Rescan Inputs are always shown
+  (group "Input", with Status Lamp; "VFD" is the first three). Never hide
   Type; Standard only on the VFD. Ids may move, names may not: compositions store names (vectrix's
   docs/NOTES.md).
-- **Only `source/Vfd.cpp` includes earshot** (verify.sh greps it), and VFD off never reaches it:
-  the Engine, the device list and any device open happen on the first VFD frame, never in the
-  constructor (`--coreaudio`). `NEEDLE_NO_DEVICES=1` refuses listing and opening outright; verify.sh
+- **Only `source/Vfd.cpp` includes earshot** (verify.sh greps it), and a meter on Audio Input =
+  None never reaches it: the Engine, the device list and any device open happen on the first frame
+  that reads the input (a VFD frame, or a meter's with a device chosen), never in the constructor
+  (`--coreaudio`). Rescan Inputs lists on any Type, and builds nothing. `NEEDLE_NO_DEVICES=1` refuses listing and opening outright; verify.sh
   sets it for oxbow and the sweep. earshot is an unpatched snapshot (`external/earshot/SNAPSHOT`).
 - **The VFD's peak hold is its own, not earshot's `Third::holdDb`.** earshot's wait starts at the
   level's last maximum; the display's at the frame the bar leaves the dot's segment (AGENTS.md).
@@ -150,7 +166,8 @@ mappings or a tolerance in the harness.
   Project page, Source on GitHub, Support the work), so `--list` shows 43
   parameters: 35 swept controls, the Audio buffer, the About block, and the
   VFD's Audio Input and Rescan Inputs (never swept: they reach real devices).
-  The VFD's six (ids 37–42) are appended after About, never renumbered.
+  The six after About (ids 37–42: the VFD's Bands, Multiplex Rate, Shutter and Status Lamp, and
+  every Type's Audio Input and Rescan Inputs) are appended, never renumbered.
 - The user guide is `docs/USER-GUIDE.md` — the only copy anyone edits. The
   website's `build_guides.py` renders it to `docs/USER-GUIDE.pdf` and to
   https://stoatworks-labs.com/software/needle/guide/.
@@ -171,7 +188,7 @@ mappings or a tolerance in the harness.
 ## Released
 - Public at github.com/stoatworks-labs/needle (created 2026-09-23); v0.1.0 and
   v0.1.1 released on 2026-09-23, v0.1.2 on 2026-10-11, v0.2.0 (the VFD) on
-  2026-11-19. Registered in the website's `projects.json` (beta,
+  2026-11-19, v0.2.1 on 2026-11-29, v0.3.0 (the meters' audio input) on 2026-12-04. Registered in the website's `projects.json` (beta,
   guide) and in stoatworks-backend's sync-about TARGETS, `names.json`,
   `visibility.json` and `derived.json`.
 - CI on GitHub: `ci.yml`'s macOS job runs on a runner with no GPU, so the
@@ -195,6 +212,10 @@ mappings or a tolerance in the harness.
 - The universal build has never run on an Intel Mac. Cost figures are
   Apple Silicon only.
 - No OpenFX port. The presets can't set the controls a VU at its defaults hides (above).
+- **The meters' audio input (v0.3.0) has never met a real device or a host.**
+  Harness only (`--input`, `--devices` (h)). The user guide PDF and the website guide are not
+  rebuilt for it, the Arena presets' schema predates Audio Input being shown on a VU, and the
+  Windows gate has not seen it.
 - **The VFD has never been in a host with a real device.** In Arena (no device chosen) it was
   dark with the amber lamp, as designed. Everything else is the harness on a scripted backend,
   plus oxbow with `NEEDLE_NO_DEVICES=1`. The mic prompt hasn't been seen, Rescan's menu refresh

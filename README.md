@@ -125,9 +125,11 @@ after the bar leaves it, the standard ZnO:Zn blue-green phosphor, four 37.5 µm
 filament wires across the glass, and a multiplexed scan you can only see
 through a camera **Shutter**. It listens to an audio device you pick, through
 the Stoatworks earshot library, because Resolume's 64 bins can't make a
-third-octave display; on the other four Types needle never touches your audio
-hardware, not even to list it. Until you choose a device in **Audio Input** it
+third-octave display. Until you choose a device in **Audio Input** it
 stays dark with an amber status lamp: it never draws from Resolume's spectrum.
+On the other four Types needle never touches your audio hardware, not even to
+list it, unless you ask it to: choose a device (or press **Rescan Inputs**) and
+the meters read that device too (below).
 
 > **Photosensitivity warning.** With **Shutter** above 0, the VFD's multiplexed
 > scan beats against the frame rate, and a dark band rolls through the display.
@@ -157,8 +159,11 @@ stays dark with an amber status lamp: it never draws from Resolume's spectrum.
 - **Layout**: Size, Position, Rotation, Background, Mix.
 - **VFD** (shown only on the VFD, which also reads Reference Level,
   Sensitivity, Peak Hold, Hold Decay and the Layout group): Bands (31 Thirds /
-  10 Octaves), Multiplex Rate, Shutter, Audio Input, Rescan Inputs, Status Lamp.
+  10 Octaves), Multiplex Rate, Shutter.
   Shutter is 0, the eye, by default; read the warning above before raising it.
+- **Input** (v0.3.0): Audio Input and Rescan
+  Inputs, on every Type, and the VFD's Status Lamp. None (host FFT) is
+  Resolume's spectrum; a device makes the meters read its samples instead.
 
 Every ballistic default is the value at which Free agrees with Standard for
 the quantity it's named after: Rise and Overshoot give the VU's standard
@@ -209,35 +214,62 @@ is wider than a 16:9 frame.
 
 ## What it reads, and what it cannot
 
-Resolume gives an FFGL plugin one thing to go on: a 64-bin spectrum, once per
-frame. needle takes its level as the RMS over **all** of those bins, which is what
-the FFGL SDK's own `ffglqs::Audio` calls the volume. By Parseval's theorem that
-follows the signal's power however the bins happen to be laid out in frequency, so
-needle doesn't have to make the fleet's long-standing and untested assumption that
-they run linearly to Nyquist. Up to v0.1.1 it took the root of the *sum*, 18 dB
-higher, and on a real Resolume rig that pinned the needle at the default Reference
-Level ([#1](https://github.com/stoatworks-labs/needle/issues/1)).
+needle has two ways to get a level.
 
-That leaves three limits, and I'd rather you knew about them up front:
+**Resolume's spectrum (Audio Input = None, the default).** Resolume gives an
+FFGL plugin one thing to go on: a 64-bin spectrum of the layer's audio. needle
+takes its level as the RMS over all of those bins, which is what the FFGL SDK's
+own `ffglqs::Audio` calls the volume. (Up to v0.1.1 it took the root of the
+*sum*, 18 dB higher, and on a real Resolume rig that pinned the needle at the
+default Reference Level,
+[#1](https://github.com/stoatworks-labs/needle/issues/1).) Those bins have since
+been measured, on Arena 7.29: 64 magnitudes of 375 Hz each, of the mono sum,
+refreshed about every 43 ms, a sine of amplitude A reading about A/4 in its
+bin. That leaves limits I'd rather you knew about up front:
 
-- **The calibration is nominal.** Whether a full-scale sine produces a bin of 1.0
-  depends on the host's window and normalisation, which nothing here can
-  discover. The SDK's footing is a better-grounded guess than the sum was, but
-  it's still a guess rather than a measurement. Reference Level and Sensitivity
-  are how you put the needle where your programme actually sits.
-- **It isn't a true-peak meter.** A magnitude spectrum has no phase, so the
+- **The calibration is nominal, and it depends on the programme.** A full-scale
+  tone reads about 30 dB low, and each bin adds up the magnitudes inside it, so
+  noise and music read about 6 dB higher than a tone of the same level (computed
+  from the measured bins, not measured itself). Reference Level and Sensitivity
+  put the needle where your programme sits, but no one setting is right for a
+  line-up tone and for music.
+- **It isn't a peak meter.** A magnitude spectrum has no phase, so the
   time-domain peak inside the block can't be got back from it. The PPM and the
   bargraph are driven by a block RMS: on a sine that's 3.01 dB below a real PPM,
   and on peakier material it's further below by that material's crest factor.
   The *ballistics* are the standard's to the letter. The *detector* isn't.
 - **A stereo pair is two instruments on one spectrum.** FFGL has one audio buffer
-  to give, so both meters read the programme. A pair of VUs is the instrument
-  people recognise, but it isn't two measurements.
+  to give, so both meters read the programme.
+
+**An audio input (Audio Input = System default, or a device; new in v0.3.0).** The meters read the device's samples through the
+earshot library, as the VFD does:
+
+- the VU and the magic eye read a rectified average, which is what a VU's
+  rectifier and coil do, scaled so a sine reads its own level. Noise reads
+  1.05 dB under a sine of the same RMS, as on the real meter;
+- the PPM and the bargraph read the sample peak;
+- a tone at Reference Level reads 0 on all four, whatever the spectrum;
+- a Stereo Pair is the device's left and right.
+
+Its limits: the peak is a sample peak, not an inter-sample one, and the level is
+taken once a frame (over the samples that arrived, each exactly once), so an
+isolated click a few milliseconds long is shown to the PPM for a whole frame
+and reads higher than IEC 60268-10's burst table says. It reads a device, not
+the layer, so Resolume's own playback reaches it only through a loopback or a
+cable. A device that is chosen and not delivering leaves the meter at rest; it
+never falls back to the spectrum by itself. **It has passed the offline checks
+(`ndtest --input`) and has not yet been run with a real device or in Resolume.**
+
+On a meter, nothing is listed or opened until you choose a device or press
+Rescan Inputs.
 
 ## Status
 
-**v0.2.1 adds the presets above and fixes what Resolume does that the harness didn't: its
-clock, how it reads alpha, and the GL state it expects back. v0.2.0, released on 2026-11-19,
+**v0.3.0, released on 2026-12-04, lets the four meters read an audio input directly (Audio
+Input), so a level is a level; that path has passed the offline checks and has not yet been run
+with a real device or inside Resolume. v0.2.1 added the presets above and fixed what Resolume
+does that the harness didn't: its clock, how it reads alpha, and the GL state it expects back.
+v0.2.0, released on 2026-11-19,
 added the VFD (v0.1.2 on 2026-10-11, v0.1.0 and v0.1.1 on 2026-09-23). Still early days.**
 
 User guide: [docs/USER-GUIDE.md](docs/USER-GUIDE.md), also at
@@ -486,8 +518,10 @@ What isn't verified yet:
   - Resolume's demo loop in Arena 7.29.0 on this Mac (above).
 
   The universal build has never run on an Intel Mac.
-- **The host's audio buffer is uncalibrated and its bin law is unmeasured** (see
-  above). `Bin Law` exists because the fleet disagrees with itself about it.
+- **The host's audio buffer has no fixed calibration** (see above; its bins were
+  measured on Arena 7.29 and are magnitudes, so `Bin Law` stays on Magnitude in
+  Resolume). The meters' audio input (v0.3.0) is the calibrated path, and
+  it hasn't been run with a real device or inside Resolume yet.
 - **Text is pixel-exact only at Rotation 0.** Rotate the instrument and the
   labels are resampled.
 - **The presets can't set what a VU at its defaults hides** (see Presets, above).
@@ -553,6 +587,7 @@ about those (the VFD's bands and hold are measured the same way):
     ./build/ndtest --rate           # 24, 30, 50, 60 and 144 fps agree
     ./build/ndtest --friction       # a worn pivot, and what it does not touch
     ./build/ndtest --pair           # a Stereo Pair agrees after Mono and back
+    ./build/ndtest --input          # the meters on an audio input: sine, noise, left/right, clicks
     ./build/ndtest --hostclock      # Resolume's millisecond clock, drawn 1 and 3 times
     ./build/ndtest --lifecycle      # constructors in microseconds, a log with no shell
     ./build/ndtest --pixels         # and the checks that read a rasteriser: the drawing,
@@ -561,7 +596,7 @@ about those (the VFD's bands and hold are measured the same way):
     ./build/ndtest --iec            # the VFD's bands against IEC 61260 class 1
     ./build/ndtest --hold           # its peak hold at 24, 30, 60 and 144 fps
     ./build/ndtest --geometry       # its segments where the millimetres say
-    ./build/ndtest --coreaudio      # and VFD off never reaches an audio device
+    ./build/ndtest --coreaudio      # and a meter on Audio Input = None never reaches an audio device
     ./build/ndtest --negative       # every planted bug is caught
     tools/mutate.sh                 # every one-character shader mutant is caught
     ./build/ndtest --bench          # 720p through 4K

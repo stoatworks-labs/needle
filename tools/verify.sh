@@ -25,7 +25,8 @@
 #   vfd           the VFD spectrum analyser: its bands against IEC 61260 and
 #                 its hold in audio time with no GL; its pictures at two
 #                 rasters on the GPU AND on Apple's software renderer; every
-#                 negative control caught; and VFD off never touching CoreAudio
+#                 negative control caught; the four meters on an audio input;
+#                 and a meter on Audio Input = None never touching CoreAudio
 #   pipe          a reader that hangs up gets exit 1, never SIGPIPE's 141;
 #                 and every Type draws the same clip whether each frame is
 #                 drawn once or three times at the same SetTime
@@ -261,9 +262,11 @@ done
 # one rasteriser at one raster by accident. ndtest installs a scripted capture
 # backend for all of them: no audio device is listed or opened, except by
 # --coreaudio, which installs the real one to prove it is never called.
+# --input is the four meters on that same input (it clears NEEDLE_NO_DEVICES
+# for itself, like --devices: its device is scripted).
 #---------------------------------------------------------------------------
-step "vfd (no GL)"
-for t in iec hold; do
+step "vfd and the meters' audio input (no GL)"
+for t in iec hold input; do
 	log="/tmp/needle-$t.log"
 	if NEEDLE_NO_DEVICES=1 "$BUILD/ndtest" "--$t" >"$log" 2>&1; then
 		pass "ndtest --$t"
@@ -296,11 +299,12 @@ else
 	fail "NDTEST_RENDERER=software did not report Apple's software renderer"
 fi
 
-# VFD off must never reach CoreAudio, not even to list devices. This one runs
-# WITHOUT NEEDLE_NO_DEVICES: the gate would hide the very call it looks for.
-step "vfd off never touches CoreAudio"
+# A meter on Audio Input = None must never reach CoreAudio, not even to list
+# devices. This one runs WITHOUT NEEDLE_NO_DEVICES: the gate would hide the
+# very call it looks for. It never sets Audio Input or presses Rescan Inputs.
+step "a meter on Audio Input = None never touches CoreAudio"
 if "$BUILD/ndtest" --coreaudio >/tmp/needle-coreaudio.log 2>&1; then
-	pass "ndtest --coreaudio: no Engine, no device list, no select with the VFD off"
+	pass "ndtest --coreaudio: no Engine, no device list, no select on a meter with Audio Input on None"
 else
 	fail "ndtest --coreaudio -- see /tmp/needle-coreaudio.log"
 	grep -E "FAIL" /tmp/needle-coreaudio.log | head -6

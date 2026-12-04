@@ -62,7 +62,10 @@
 	    --geometry    every segment's edges where the spec's millimetres say
 	    --resize      a raster change mid-hold changes only the drawing
 	    --devices     the menu, the states and the lamp (scripted backend)
-	    --coreaudio   VFD off never reaches earshot, on the REAL backend
+	    --coreaudio   a meter on Audio Input = None never reaches earshot, on the REAL backend
+	    --input       the four meters on a capture device: a sine reads its level, noise
+	                  reads as a rectifier reads it, left and right are two channels,
+	                  every sample once at any frame rate, no device at the defaults
 	    --negative    every planted bug makes its check fail
 
 	  NDTEST_RENDERER=software runs any of it on Apple's software renderer;
@@ -192,6 +195,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -1813,11 +1817,17 @@ int runVisible()
 	std::printf( "the inspector shows what the settings can reach\n\n" );
 
 	const unsigned int ruled[] = { PT_RISE, PT_FALL, PT_OVERSHOOT, PT_PEAK_HOLD, PT_HOLD_DECAY, PT_PERSISTENCE };
-	// typeIndex 0..3 are the meters, kTypeVfd the VFD. The VFD's six act only
-	// on the VFD; on the VFD the meters' look and ballistics act on nothing.
-	auto expected = []( unsigned int id, int typeIndex, bool standard ) {
+	// typeIndex 0..3 are the meters, kTypeVfd the VFD. The VFD's own four act
+	// only on the VFD; on the VFD the meters' look and ballistics act on
+	// nothing. Audio Input and Rescan Inputs act on every Type. Bin Law is
+	// about the host's spectrum: a meter reads that only on Audio Input = None.
+	auto expected = []( unsigned int id, int typeIndex, bool standard, bool device = false ) {
+		if( id == PT_INPUT || id == PT_RESCAN )
+			return true;
 		if( id >= PT_BANDS && id <= PT_STATUS_LAMP )
 			return typeIndex == kTypeVfd;
+		if( id == PT_BIN_LAW && device )
+			return false;
 		if( typeIndex == kTypeVfd )
 		{
 			switch( id )
@@ -1862,7 +1872,8 @@ int runVisible()
 		for( unsigned int id = 0; id < PT_COUNT_; ++id )
 			ok = ok && ( p.GetParamVisibility( id ) != 0 ) == expected( id, 0, true );
 		Check( ok, "out of the box (VU, Standard) Rise, Fall, Overshoot, Peak Hold, Hold Decay and "
-				   "Persistence are hidden, and so are the VFD's six; nothing else is" );
+				   "Persistence are hidden, and so are the VFD's four (Bands, Multiplex Rate, Shutter, Status "
+				   "Lamp); nothing else is: Audio Input and Rescan Inputs are shown" );
 		Check( p.GetNumPendingParamEvents() == 0, "and construction raises no events -- the host reads the "
 												  "surface it was born with" );
 	}
@@ -1935,11 +1946,45 @@ int runVisible()
 				if( p.GetParamVisibility( PT_TYPE ) == 0 )
 					++wrong;
 			}
-		Check( wrong == 0, "to the VFD and back, Standard on and off: on the VFD the six VFD controls, Peak Hold, "
-						   "Hold Decay, Reference, Sensitivity and the Layout group are shown and nothing else; off "
-						   "it the six are hidden; Type never hidden (" + std::to_string( wrong ) + " wrong)" );
+		Check( wrong == 0, "to the VFD and back, Standard on and off: on the VFD its four controls, the Input "
+						   "group, Peak Hold, Hold Decay, Reference, Sensitivity and the Layout group are shown and "
+						   "nothing else; off it the four are hidden; Type never hidden (" + std::to_string( wrong ) +
+						   " wrong)" );
 		Check( silent == 0, "every control whose visibility changed raised FF_EVENT_FLAG_VISIBILITY (" +
 								std::to_string( silent ) + " missing)" );
+	}
+	// Audio Input names a device: the meters stop reading the host's spectrum,
+	// so Bin Law goes, on every meter, and comes back on None. No frame is
+	// drawn here, so no device is listed or opened by this.
+	{
+		NeedlePlugin p;
+		int          wrong = 0, silent = 0;
+		for( int t = 0; t < kMeterTypeCount; ++t )
+			for( float key : { 5.0f, 0.0f } )
+			{
+				ParamEventStruct events[ PT_COUNT_ ];
+				p.SetFloatParameter( PT_TYPE, static_cast< float >( t ) );
+				p.ConsumeParamEvents( events, PT_COUNT_ );
+				p.SetFloatParameter( PT_INPUT, key );
+				const FFUInt32 n = p.ConsumeParamEvents( events, PT_COUNT_ );
+				for( unsigned int id = 0; id < PT_COUNT_; ++id )
+					if( ( p.GetParamVisibility( id ) != 0 ) != expected( id, t, true, key != 0.0f ) )
+						++wrong;
+				bool raised = false;
+				for( FFUInt32 e = 0; e < n; ++e )
+					raised = raised || ( events[ e ].ParameterNumber == PT_BIN_LAW &&
+										 ( events[ e ].eventFlags & FF_EVENT_FLAG_VISIBILITY ) != 0 );
+				silent += raised ? 0 : 1;
+			}
+		Check( wrong == 0 && silent == 0 && vfd::Input::Calls().engines.load() == 0 && vfd::Input::Calls().lists.load() == 0,
+			   "Audio Input on a device hides Bin Law on all four meters, None shows it again, each with its "
+			   "event (" + std::to_string( wrong ) + " wrong, " + std::to_string( silent ) +
+				   " missing); nothing was listed or opened to do it" );
+		Check( p.GetParamGroup( PT_INPUT ) == std::string( "Input" ) && p.GetParamGroup( PT_RESCAN ) == std::string( "Input" ) &&
+				   p.GetParamGroup( PT_STATUS_LAMP ) == std::string( "Input" ) && p.GetParamGroup( PT_BANDS ) == std::string( "VFD" ) &&
+				   p.GetParamGroup( PT_SHUTTER ) == std::string( "VFD" ),
+			   "Audio Input, Rescan Inputs and Status Lamp are the Input group; Bands, Multiplex Rate and "
+			   "Shutter the VFD group" );
 	}
 	{
 		NeedlePlugin p;
@@ -2035,7 +2080,7 @@ int runList()
 		if( id == PT_INPUT || id == PT_RESCAN )
 		{
 			std::printf( "%-4u %-22s %-9s %10s   %-16s %s\n", id, name ? name : "", "device", "-", "-",
-						 id == PT_INPUT ? "the VFD's capture device (values are earshot::deviceKey); --devices covers it"
+						 id == PT_INPUT ? "the capture device (values are earshot::deviceKey); --devices and --input cover it"
 										: "re-lists devices, on the VFD only; --devices covers it" );
 			continue;
 		}
@@ -3401,7 +3446,8 @@ int main( int argc, char** argv )
 	// Before any plugin exists: the planted bug, if any, and the scripted
 	// capture backend, so no check, render or sweep can open or even list a
 	// real device. --coreaudio alone runs the real backend: proving the
-	// plugin never reaches it with the VFD off is its whole point.
+	// plugin never reaches it on a meter with Audio Input on None is its
+	// whole point.
 	ArmNegative();
 	bool real = false;
 	for( int a = 1; a < argc; ++a )
@@ -3436,6 +3482,8 @@ int main( int argc, char** argv )
 			return runDevices();
 		if( arg == "--coreaudio" )
 			return runCoreAudio();
+		if( arg == "--input" )
+			return runInput();
 		if( arg == "--negative" )
 			return runNegatives( argv[ 0 ] );
 		if( arg == "--ballistics" )
@@ -3540,7 +3588,7 @@ int main( int argc, char** argv )
 		"       ndtest --hostclock | --lifecycle | --alpha | --glstate   what a host does\n"
 		"       ndtest --iec | --skirt | --octaves | --hold | --multiplex | --clock\n"
 		"              --filament | --phosphor | --geometry | --resize | --devices\n"
-		"              --coreaudio | --negative         the VFD (Type = VFD)\n"
+		"              --coreaudio | --input | --negative   the VFD (Type = VFD) and the audio input\n"
 		"       ndtest --out f.png [--size WxH] [--frames N] [--level dBFS]\n"
 		"              [--burst MS] [--set Name=value ...]\n"
 		"       ndtest --pipe [--size WxH | --width W --height H] [--fps N] [--frames N]\n"
